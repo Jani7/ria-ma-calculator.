@@ -1,7 +1,6 @@
-# Single dark theme owned by Streamlit's native theming so chrome (tooltips,
-# date pickers, file pickers, selectbox dropdowns) matches the app shell out
-# of the box. App-level CSS in app.py layers polish on top — it never has to
-# fight Streamlit's runtime variables now that the toggle is gone.
+# Theming is owned by Streamlit so chrome (tooltips, date pickers, file
+# pickers, selectbox dropdowns) matches the app shell out of the box. App-level
+# CSS in app.py layers polish on top using the tokens in theme.py.
 
 [server]
 headless = true
@@ -12,10 +11,21 @@ headless = true
 # benign warning that combination triggers.
 disableWidgetStateDuplicationWarning = true
 
+# Two themes. With no top-level base, Streamlit follows the viewer's system
+# preference and offers Light / Dark under Settings in the top-right menu.
+# Keep these in step with the "bg", "bg-sunken", "text" and "accent" tokens in
+# theme.py, which style everything Streamlit does not.
 [theme]
-base = "dark"
+font = "sans serif"
+
+[theme.dark]
 primaryColor = "#7c8cff"
 backgroundColor = "#0b0d12"
 secondaryBackgroundColor = "#12151c"
 textColor = "#e5e9f0"
-font = "sans serif"
+
+[theme.light]
+primaryColor = "#4a57d6"
+backgroundColor = "#f6f7f9"
+secondaryBackgroundColor = "#ffffff"
+textColor = "#1f2633"

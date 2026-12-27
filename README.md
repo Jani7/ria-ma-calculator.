@@ -16,6 +16,8 @@ The calculator has five tabs:
 
 You can search the SEC bulk Form ADV data in the sidebar. After selecting a firm, a reconciliation dialog lets you apply AUM, client count, estimated revenue, and an AUM-growth proxy field by field. Share links encode the current deal inputs so another person can open the same scenario without signing in.
 
+The app has a light and a dark theme. It follows your device setting; to switch, open the menu at the top right and choose Settings.
+
 ## Two-minute quick start
 
 1. Open the [live app](https://ria-ma-calc.streamlit.app/).
@@ -46,6 +48,7 @@ Run the tests from the repository root. Most suites are plain scripts that print
 python tests/test_insights.py
 python tests/test_irr_surfaces.py
 python tests/test_engine_consistency.py
+python tests/test_theme.py
 python tests/test_memo.py
 python tests/test_persistence.py
 python tests/test_share_provenance.py

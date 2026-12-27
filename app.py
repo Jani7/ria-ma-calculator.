@@ -24,6 +24,7 @@ import adv_source
 import insights as ins
 from comps_editor import get_active_comps_df, render_comps_editor
 from memo_mode import render_memo_tab, MEMO_CSS
+import theme
 import auth
 import persistence
 import html as _html
@@ -123,28 +124,16 @@ def _fmt_data_as_of(iso_date: str) -> str:
 # -- Page config ---------------------------------------------------------------
 st.set_page_config(page_title="RIA M&A Calculator", page_icon="📊", layout="wide")
 
-# Single dark theme — the runtime toggle was removed (May 2026) after a string
-# of bugs where Streamlit's --primary-color/--background-color variables fought
-# our injected CSS. The base palette now lives in .streamlit/config.toml so
-# Streamlit's own chrome (tooltips, dropdowns, date pickers) is consistent;
-# the CSS below only adds polish on top — no `!important` overrides needed
-# to fix a competing light theme. If a future contributor wants light mode
-# back, restore it as a separate stylesheet — do NOT layer it on top of this.
+# Light and dark themes. Streamlit owns the switch: .streamlit/config.toml
+# defines [theme.light] and [theme.dark], the viewer's system preference picks
+# one, and Settings in the top-right menu overrides it. Native widgets, menus
+# and dialogs therefore always match.
 #
-# Palette (Linear/Vercel-inspired):
-#   --bg          #0b0d12   page background
-#   --panel       #12151c   cards, tabs, sidebar inputs
-#   --panel-hi    #1a1f2b   hover/active state
-#   --border      #232938   1px borders
-#   --border-hi   #2f3646   stronger borders / dividers
-#   --text        #e5e9f0   primary text
-#   --muted       #8b94a8   secondary text
-#   --subtle      #6b7385   tertiary text
-#   --accent      #7c8cff   indigo primary (buttons, focus rings)
-#   --accent-hi   #95a3ff   accent hover
-#   --positive    #4ade80   green
-#   --warning     #fbbf24   amber
-#   --negative    #f87171   red
+# The CSS below never names a raw color. It refers to tokens (var(--c-...))
+# defined in theme.py; theme.css_vars() emits both modes at once and the browser
+# picks, so a switch is instant with no rerun. An earlier runtime toggle (removed May 2026) kept its own
+# overrides that fought Streamlit's variables; do not reintroduce a second
+# source of truth for the mode or the palette.
 _THEME_CSS = """
 <style>
     /* ---- Web fonts ----------------------------------------------------- */
@@ -158,42 +147,41 @@ _THEME_CSS = """
         -webkit-font-smoothing: antialiased;
         font-feature-settings: "ss01", "cv11", "tnum", "lnum";
     }
-    .stApp { background-color: #0b0d12; color: #e5e9f0; }
+    .stApp { background-color: var(--c-bg); color: var(--c-text); }
 
     /* ---- Hide Streamlit's own header chrome (cleaner first paint) ----- */
     header[data-testid="stHeader"] {
         background: transparent;
     }
-    #MainMenu { visibility: hidden; }
     footer { visibility: hidden; }
 
     /* ---- Sidebar ------------------------------------------------------- */
     section[data-testid="stSidebar"] > div {
-        background-color: #0e1118;
-        border-right: 1px solid #1c2230;
+        background-color: var(--c-bg-sunken);
+        border-right: 1px solid var(--c-border);
         padding-top: 12px;
     }
     section[data-testid="stSidebar"] hr {
         margin: 14px 0 12px 0;
-        border-color: #1c2230;
+        border-color: var(--c-border);
     }
     section[data-testid="stSidebar"] h3 {
         font-size: 0.72rem;
         font-weight: 600;
         letter-spacing: 0.08em;
         text-transform: uppercase;
-        color: #8b94a8;
+        color: var(--c-text-muted);
         margin: 4px 0 10px 0;
     }
     section[data-testid="stSidebar"] label p {
         font-size: 0.82rem;
-        color: #c5cad6;
+        color: var(--c-text-soft);
         margin-bottom: 4px;
     }
     section[data-testid="stSidebar"] [data-testid="stCaptionContainer"] p,
     section[data-testid="stSidebar"] .stCaption {
         font-size: 0.72rem;
-        color: #6b7385;
+        color: var(--c-text-faint);
         line-height: 1.45;
     }
     /* Tighter spacing between sidebar widgets so we can fit more density
@@ -207,18 +195,18 @@ _THEME_CSS = """
     .stNumberInput input,
     div[data-baseweb="input"] input,
     div[data-baseweb="select"] > div {
-        background-color: #12151c !important;
-        border: 1px solid #232938 !important;
+        background-color: var(--c-surface) !important;
+        border: 1px solid var(--c-border-2) !important;
         border-radius: 6px !important;
-        color: #e5e9f0 !important;
+        color: var(--c-text) !important;
         transition: border-color 0.15s ease, box-shadow 0.15s ease;
     }
     .stTextInput input:focus,
     .stNumberInput input:focus,
     div[data-baseweb="input"]:focus-within,
     div[data-baseweb="select"] > div:focus-within {
-        border-color: #7c8cff !important;
-        box-shadow: 0 0 0 3px rgba(124,140,255,0.15) !important;
+        border-color: var(--c-accent) !important;
+        box-shadow: 0 0 0 3px color-mix(in srgb, var(--c-accent) 15%, transparent) !important;
         outline: none !important;
     }
     section[data-testid="stSidebar"] .stTextInput input {
@@ -232,20 +220,20 @@ _THEME_CSS = """
         max-width: 280px !important;
         white-space: normal !important;
         word-wrap: break-word !important;
-        background: #1a1f2b !important;
-        border: 1px solid #2f3646 !important;
-        color: #e5e9f0 !important;
+        background: var(--c-surface-2) !important;
+        border: 1px solid var(--c-border-strong) !important;
+        color: var(--c-text) !important;
     }
 
     /* ---- Sliders ------------------------------------------------------- */
     /* Streamlit's slider track and thumb don't pick up the theme accent
        reliably across versions — pin them explicitly. */
     .stSlider [data-baseweb="slider"] [role="slider"] {
-        background-color: #7c8cff !important;
-        border-color: #7c8cff !important;
+        background-color: var(--c-accent) !important;
+        border-color: var(--c-accent) !important;
     }
     .stSlider [data-baseweb="slider"] > div > div > div {
-        background-color: #7c8cff !important;
+        background-color: var(--c-accent) !important;
     }
 
     /* ---- Buttons ------------------------------------------------------- */
@@ -255,50 +243,50 @@ _THEME_CSS = """
         font-size: 0.88rem;
         padding: 0.45rem 0.95rem;
         transition: all 0.15s ease;
-        border: 1px solid #232938;
-        background-color: #12151c;
-        color: #e5e9f0;
+        border: 1px solid var(--c-border-2);
+        background-color: var(--c-surface);
+        color: var(--c-text);
     }
     .stButton > button:hover {
-        background-color: #1a1f2b;
-        border-color: #2f3646;
-        color: #ffffff;
+        background-color: var(--c-surface-2);
+        border-color: var(--c-border-strong);
+        color: var(--c-text-strong);
     }
     .stButton > button[kind="primary"] {
-        background-color: #7c8cff;
-        color: #0b0d12;
-        border: 1px solid #7c8cff;
+        background-color: var(--c-accent);
+        color: var(--c-bg);
+        border: 1px solid var(--c-accent);
         font-weight: 600;
     }
     .stButton > button[kind="primary"]:hover {
-        background-color: #95a3ff;
-        border-color: #95a3ff;
-        color: #0b0d12;
-        box-shadow: 0 4px 14px rgba(124,140,255,0.30);
+        background-color: var(--c-accent-soft);
+        border-color: var(--c-accent-soft);
+        color: var(--c-bg);
+        box-shadow: 0 4px 14px color-mix(in srgb, var(--c-accent) 30%, transparent);
     }
     .stDownloadButton > button {
         border-radius: 6px;
-        background-color: #12151c;
-        border: 1px solid #2f3646;
-        color: #e5e9f0;
+        background-color: var(--c-surface);
+        border: 1px solid var(--c-border-strong);
+        color: var(--c-text);
     }
     .stDownloadButton > button:hover {
-        background-color: #1a1f2b;
-        border-color: #7c8cff;
-        color: #ffffff;
+        background-color: var(--c-surface-2);
+        border-color: var(--c-accent);
+        color: var(--c-text-strong);
     }
 
     /* ---- Tabs ---------------------------------------------------------- */
     .stTabs [data-baseweb="tab-list"] {
         gap: 4px;
-        border-bottom: 1px solid #1c2230;
+        border-bottom: 1px solid var(--c-border);
         margin-bottom: 8px;
     }
     .stTabs [data-baseweb="tab"] {
         background-color: transparent;
         border-radius: 6px 6px 0 0;
         padding: 10px 16px;
-        color: #8b94a8;
+        color: var(--c-text-muted);
         font-size: 0.88rem;
         font-weight: 500;
         border: 1px solid transparent;
@@ -306,13 +294,13 @@ _THEME_CSS = """
         transition: color 0.15s ease, background-color 0.15s ease;
     }
     .stTabs [data-baseweb="tab"]:hover {
-        color: #e5e9f0;
-        background-color: rgba(124,140,255,0.06);
+        color: var(--c-text);
+        background-color: color-mix(in srgb, var(--c-accent) 6%, transparent);
     }
     .stTabs [aria-selected="true"] {
-        background-color: #12151c;
-        color: #ffffff;
-        border-color: #1c2230;
+        background-color: var(--c-surface);
+        color: var(--c-text-strong);
+        border-color: var(--c-border);
         position: relative;
     }
     .stTabs [aria-selected="true"]::after {
@@ -322,14 +310,14 @@ _THEME_CSS = """
         right: 12px;
         bottom: -1px;
         height: 2px;
-        background: #7c8cff;
+        background: var(--c-accent);
         border-radius: 1px;
     }
 
     /* ---- Metric cards (the top of Deal Summary) ----------------------- */
     .metric-card {
-        background: #12151c;
-        border: 1px solid #1c2230;
+        background: var(--c-surface);
+        border: 1px solid var(--c-border);
         border-radius: 10px;
         padding: 14px 14px 16px 14px;
         margin: 0;
@@ -340,12 +328,12 @@ _THEME_CSS = """
         transition: border-color 0.15s ease, transform 0.15s ease, box-shadow 0.15s ease;
     }
     .metric-card:hover {
-        border-color: #2f3646;
+        border-color: var(--c-border-strong);
         transform: translateY(-1px);
         box-shadow: 0 6px 16px rgba(0,0,0,0.25);
     }
     .metric-card h3 {
-        color: #6b7385;
+        color: var(--c-text-faint);
         font-size: 0.66rem;
         font-weight: 600;
         margin: 0 0 8px 0;
@@ -356,7 +344,7 @@ _THEME_CSS = """
         text-overflow: ellipsis;
     }
     .metric-card h2 {
-        color: #ffffff;
+        color: var(--c-text-strong);
         font-size: 1.55rem;
         font-weight: 600;
         margin: 0;
@@ -365,10 +353,10 @@ _THEME_CSS = """
         font-feature-settings: "tnum", "lnum", "zero";
         font-variant-numeric: tabular-nums lining-nums;
     }
-    .metric-card .positive { color: #4ade80; }
-    .metric-card .negative { color: #f87171; }
-    .metric-card .neutral  { color: #ffffff; }
-    .metric-card .accent   { color: #95a3ff; }
+    .metric-card .positive { color: var(--c-positive); }
+    .metric-card .negative { color: var(--c-negative); }
+    .metric-card .neutral  { color: var(--c-text-strong); }
+    .metric-card .accent   { color: var(--c-accent-soft); }
 
     /* ---- Empty-state preview of the five tabs --------------------------- */
     .empty-preview {
@@ -378,20 +366,20 @@ _THEME_CSS = """
         margin-bottom: 8px;
     }
     .empty-preview > div {
-        background: #12151c;
-        border: 1px solid #1c2230;
+        background: var(--c-surface);
+        border: 1px solid var(--c-border);
         border-radius: 10px;
         padding: 14px;
     }
     .empty-preview h4 {
-        color: #e5e9f0;
+        color: var(--c-text);
         font-size: 0.9rem;
         font-weight: 600;
         margin: 0 0 6px 0;
         padding: 0;
     }
     .empty-preview p {
-        color: #8b94a8;
+        color: var(--c-text-muted);
         font-size: 0.82rem;
         line-height: 1.45;
         margin: 0;
@@ -399,7 +387,7 @@ _THEME_CSS = """
 
     /* ---- Section headers ---------------------------------------------- */
     .section-header {
-        color: #e5e9f0;
+        color: var(--c-text);
         margin: 28px 0 14px 0;
         font-size: 0.78rem;
         font-weight: 600;
@@ -413,16 +401,16 @@ _THEME_CSS = """
         content: "";
         width: 3px;
         height: 14px;
-        background: #7c8cff;
+        background: var(--c-accent);
         border-radius: 2px;
     }
 
     /* ---- Streamlit alert callouts ------------------------------------- */
     div[data-testid="stAlert"] {
-        background-color: #12151c;
-        border: 1px solid #1c2230;
+        background-color: var(--c-surface);
+        border: 1px solid var(--c-border);
         border-radius: 8px;
-        color: #e5e9f0;
+        color: var(--c-text);
     }
     div[data-testid="stAlert"][data-baseweb="notification"]:has(svg[data-testid="stIconWarning"]),
     div[data-testid="stAlert"]:has([data-baseweb="icon"][data-testid="stIcon"]) {
@@ -430,14 +418,14 @@ _THEME_CSS = """
     }
     /* Targeted warning, info, error tints — Streamlit doesn't expose a
        clean variant class, so we lean on the icon's title for matching. */
-    div[data-testid="stAlertContentWarning"] { color: #e5e9f0 !important; }
-    div[data-testid="stAlertContentInfo"]    { color: #e5e9f0 !important; }
-    div[data-testid="stAlertContentSuccess"] { color: #e5e9f0 !important; }
-    div[data-testid="stAlertContentError"]   { color: #e5e9f0 !important; }
+    div[data-testid="stAlertContentWarning"] { color: var(--c-text) !important; }
+    div[data-testid="stAlertContentInfo"]    { color: var(--c-text) !important; }
+    div[data-testid="stAlertContentSuccess"] { color: var(--c-text) !important; }
+    div[data-testid="stAlertContentError"]   { color: var(--c-text) !important; }
 
     /* ---- DataFrames --------------------------------------------------- */
     .stDataFrame, [data-testid="stDataFrame"] {
-        border: 1px solid #1c2230;
+        border: 1px solid var(--c-border);
         border-radius: 8px;
         overflow: hidden;
     }
@@ -453,8 +441,8 @@ _THEME_CSS = """
 
     /* ---- Dialogs (reconciliation modal) ------------------------------- */
     div[role="dialog"] {
-        background-color: #12151c !important;
-        border: 1px solid #232938 !important;
+        background-color: var(--c-surface) !important;
+        border: 1px solid var(--c-border-2) !important;
         border-radius: 12px !important;
     }
     div[role="dialog"] h2,
@@ -474,8 +462,8 @@ _THEME_CSS = """
 
     /* ---- Radio rows inside the reconciliation dialog ------------------ */
     div[role="dialog"] .stRadio > div {
-        background-color: #0e1118;
-        border: 1px solid #1c2230;
+        background-color: var(--c-bg-sunken);
+        border: 1px solid var(--c-border);
         border-radius: 6px;
         padding: 6px 10px;
     }
@@ -485,36 +473,36 @@ _THEME_CSS = """
 
     /* ---- Site footer -------------------------------------------------- */
     .site-footer {
-        border-top: 1px solid #1c2230;
+        border-top: 1px solid var(--c-border);
         margin: 56px auto 0 auto;
         padding: 22px 12px 32px 12px;
         text-align: center;
-        color: #6b7385;
+        color: var(--c-text-faint);
         font-size: 0.76rem;
         line-height: 1.6;
         max-width: 880px;
     }
-    .site-footer a { color: #95a3ff; text-decoration: none; }
-    .site-footer a:hover { color: #b6c0ff; text-decoration: underline; }
+    .site-footer a { color: var(--c-accent-soft); text-decoration: none; }
+    .site-footer a:hover { color: var(--c-accent-softer); text-decoration: underline; }
     .site-footer .footer-meta {
-        color: #4d5566;
+        color: var(--c-text-ghost);
         margin-top: 10px;
         font-size: 0.72rem;
     }
 
     /* ---- Mega-RIA warning banner ------------------------------------- */
     .mega-banner {
-        background: linear-gradient(180deg, rgba(251,191,36,0.08) 0%, rgba(251,191,36,0.04) 100%);
-        border: 1px solid rgba(251,191,36,0.35);
-        border-left: 3px solid #fbbf24;
+        background: linear-gradient(180deg, color-mix(in srgb, var(--c-caution) 8%, transparent) 0%, color-mix(in srgb, var(--c-caution) 4%, transparent) 100%);
+        border: 1px solid color-mix(in srgb, var(--c-caution) 35%, transparent);
+        border-left: 3px solid var(--c-caution);
         border-radius: 8px;
         padding: 12px 16px;
         margin: 8px 0 16px 0;
-        color: #e5e9f0;
+        color: var(--c-text);
         font-size: 0.86rem;
         line-height: 1.55;
     }
-    .mega-banner strong { color: #fbbf24; }
+    .mega-banner strong { color: var(--c-caution); }
 
     /* ---- Mobile / narrow viewport ------------------------------------ */
     @media (max-width: 640px) {
@@ -526,6 +514,9 @@ _THEME_CSS = """
 </style>
 """
 
+# Token values (both modes, resolved by the browser) come first; every rule
+# below refers to them.
+st.markdown(f"<style>{theme.css_vars()}</style>", unsafe_allow_html=True)
 st.markdown(_THEME_CSS, unsafe_allow_html=True)
 # Insight + memo component styles ship with their modules (single source of
 # truth beside the code that emits the markup). One injection per rerun,
@@ -855,26 +846,26 @@ def _render_sample_deal_buttons(key_prefix: str) -> None:
 
 
 def plotly_layout() -> dict:
-    """Return the Plotly layout kwargs for the dark theme. Function (not
-    constant) so calling sites can still pass it as **kwargs; kept as a
-    function in case we ever reintroduce theme variants."""
+    """Plotly layout kwargs shared by every chart.
+
+    Deliberately sets no text, grid or plot-background colors: Streamlit's
+    Plotly theme supplies those in the browser and re-applies them the instant
+    the viewer switches between light and dark. Anything hard-coded here would
+    stay behind in the old mode until the next rerun.
+    """
     # NB: callers pass their own `title=...` kwarg via update_layout, so we
     # must NOT include `title` here (would collide with multiple kwargs).
-    # Plotly's default title font color follows the figure font color set
-    # below — same effect with no kwarg collision.
     return dict(
         paper_bgcolor="rgba(0,0,0,0)",
-        plot_bgcolor="rgba(18,21,28,0.6)",
-        font=dict(color="#e5e9f0", size=12, family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif"),
-        xaxis=dict(gridcolor="#1c2230", zerolinecolor="#232938", linecolor="#232938"),
-        yaxis=dict(gridcolor="#1c2230", zerolinecolor="#232938", linecolor="#232938"),
+        plot_bgcolor="rgba(0,0,0,0)",
+        font=dict(size=12, family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif"),
         margin=dict(l=40, r=40, t=50, b=40),
-        legend=dict(bgcolor="rgba(0,0,0,0)", font=dict(color="#c5cad6")),
+        legend=dict(bgcolor="rgba(0,0,0,0)"),
     )
 
-# Indigo / green / amber / red / violet / cyan — matches the .metric-card colors
-# and the CSS accent system in _THEME_CSS.
-COLORS = ["#7c8cff", "#4ade80", "#fbbf24", "#f87171", "#c084fc", "#67e8f9"]
+# Indigo / green / amber / red / violet / cyan, in step with the accent and
+# status tokens. See theme.CHART_COLORS for why these are mode-independent.
+COLORS = theme.CHART_COLORS
 
 
 # -- Helpers -------------------------------------------------------------------
@@ -889,6 +880,11 @@ def fmt_dollar(val):
     if mag >= 1e3:
         return f"{sign}${mag/1e3:,.0f}K"
     return f"{sign}${mag:,.0f}"
+
+
+def fmt_dollar_full(val):
+    """Whole dollars with separators for tables: "-$420,674", never "$-420,674"."""
+    return f"{'-' if val < 0 else ''}${abs(val):,.0f}"
 
 
 def fmt_pct(val):
@@ -928,10 +924,10 @@ def render_welcome_page():
             align-items: center;
             gap: 8px;
             padding: 5px 12px;
-            background: rgba(124,140,255,0.10);
-            border: 1px solid rgba(124,140,255,0.30);
+            background: color-mix(in srgb, var(--c-accent) 10%, transparent);
+            border: 1px solid color-mix(in srgb, var(--c-accent) 30%, transparent);
             border-radius: 999px;
-            color: #95a3ff;
+            color: var(--c-accent-soft);
             font-size: 0.72rem;
             font-weight: 600;
             letter-spacing: 0.08em;
@@ -940,20 +936,20 @@ def render_welcome_page():
         }
         .welcome-eyebrow .dot {
             width: 6px; height: 6px; border-radius: 50%;
-            background: #7c8cff; box-shadow: 0 0 0 3px rgba(124,140,255,0.20);
+            background: var(--c-accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--c-accent) 20%, transparent);
         }
         .welcome-header {
             text-align: center;
             margin-bottom: 56px;
         }
         .welcome-header h1 {
-            color: #ffffff;
+            color: var(--c-text-strong);
             font-size: 3.2rem;
             font-weight: 700;
             letter-spacing: -0.03em;
             margin: 0 0 16px 0;
             line-height: 1.05;
-            background: linear-gradient(180deg, #ffffff 0%, #c5cad6 100%);
+            background: linear-gradient(180deg, var(--c-text-strong) 0%, var(--c-text-soft) 100%);
             -webkit-background-clip: text;
             -webkit-text-fill-color: transparent;
             background-clip: text;
@@ -962,14 +958,14 @@ def render_welcome_page():
             .welcome-header h1 { font-size: 2.2rem; }
         }
         .welcome-header .subtitle {
-            color: #8b94a8;
+            color: var(--c-text-muted);
             font-size: 1.08rem;
             font-weight: 400;
             line-height: 1.6;
             max-width: 580px;
             margin: 0 auto;
         }
-        .welcome-header .subtitle strong { color: #e5e9f0; font-weight: 500; }
+        .welcome-header .subtitle strong { color: var(--c-text); font-weight: 500; }
 
         .feature-grid {
             display: grid;
@@ -988,8 +984,8 @@ def render_welcome_page():
             to   { opacity: 1; transform: translateY(0); }
         }
         .feature-card {
-            background: #12151c;
-            border: 1px solid #1c2230;
+            background: var(--c-surface);
+            border: 1px solid var(--c-border);
             border-radius: 10px;
             padding: 20px 18px;
             transition: transform 0.20s ease, border-color 0.20s ease, box-shadow 0.20s ease;
@@ -1003,7 +999,7 @@ def render_welcome_page():
         .feature-card:nth-child(6) { animation-delay: 0.22s; }
         .feature-card:hover {
             transform: translateY(-2px);
-            border-color: #2f3646;
+            border-color: var(--c-border-strong);
             box-shadow: 0 10px 26px rgba(0,0,0,0.30);
         }
         .feature-icon {
@@ -1015,17 +1011,17 @@ def render_welcome_page():
             justify-content: center;
             font-size: 0.88rem;
             margin-bottom: 14px;
-            background: rgba(124,140,255,0.10);
-            color: #95a3ff;
+            background: color-mix(in srgb, var(--c-accent) 10%, transparent);
+            color: var(--c-accent-soft);
         }
         .feature-card h3 {
-            color: #ffffff;
+            color: var(--c-text-strong);
             font-size: 0.92rem;
             font-weight: 600;
             margin: 0 0 6px 0;
         }
         .feature-card p {
-            color: #8b94a8;
+            color: var(--c-text-muted);
             font-size: 0.82rem;
             line-height: 1.55;
             margin: 0;
@@ -1036,7 +1032,7 @@ def render_welcome_page():
         }
         .how-it-works .eyebrow {
             text-align: center;
-            color: #6b7385;
+            color: var(--c-text-faint);
             font-size: 0.72rem;
             font-weight: 600;
             letter-spacing: 0.10em;
@@ -1055,17 +1051,17 @@ def render_welcome_page():
             .how-grid { grid-template-columns: 1fr; }
         }
         .how-step {
-            background: #0e1118;
-            border: 1px solid #1c2230;
+            background: var(--c-bg-sunken);
+            border: 1px solid var(--c-border);
             border-radius: 8px;
             padding: 16px 16px 18px 16px;
         }
         .how-step .num {
             display: inline-flex;
             width: 22px; height: 22px;
-            background: rgba(124,140,255,0.12);
-            color: #95a3ff;
-            border: 1px solid rgba(124,140,255,0.30);
+            background: color-mix(in srgb, var(--c-accent) 12%, transparent);
+            color: var(--c-accent-soft);
+            border: 1px solid color-mix(in srgb, var(--c-accent) 30%, transparent);
             border-radius: 50%;
             align-items: center;
             justify-content: center;
@@ -1074,13 +1070,13 @@ def render_welcome_page():
             margin-bottom: 10px;
         }
         .how-step h4 {
-            color: #ffffff;
+            color: var(--c-text-strong);
             font-size: 0.88rem;
             font-weight: 600;
             margin: 0 0 6px 0;
         }
         .how-step p {
-            color: #8b94a8;
+            color: var(--c-text-muted);
             font-size: 0.80rem;
             line-height: 1.55;
             margin: 0;
@@ -1094,17 +1090,17 @@ def render_welcome_page():
         }
         .cta-hint {
             text-align: center;
-            color: #6b7385;
+            color: var(--c-text-faint);
             font-size: 0.78rem;
             margin-bottom: 32px;
         }
         .cta-hint kbd {
-            background: #12151c;
-            border: 1px solid #232938;
+            background: var(--c-surface);
+            border: 1px solid var(--c-border-2);
             border-radius: 4px;
             padding: 1px 6px;
             font-size: 0.72rem;
-            color: #c5cad6;
+            color: var(--c-text-soft);
             font-family: 'SF Mono', 'Consolas', monospace;
         }
     </style>
@@ -1213,33 +1209,33 @@ def render_instructions_tab():
     st.markdown("""
     <style>
         .guide-card {
-            background: #12151c;
-            border: 1px solid #1c2230;
+            background: var(--c-surface);
+            border: 1px solid var(--c-border);
             border-radius: 10px;
             padding: 22px 24px;
             margin-bottom: 14px;
         }
         .guide-card h3 {
-            color: #ffffff;
+            color: var(--c-text-strong);
             font-size: 0.98rem;
             font-weight: 600;
             margin-bottom: 14px;
             padding-bottom: 10px;
-            border-bottom: 1px solid #1c2230;
+            border-bottom: 1px solid var(--c-border);
         }
         .guide-card p, .guide-card li {
-            color: #a0a8ba;
+            color: var(--c-text-muted-2);
             font-size: 0.86rem;
             line-height: 1.65;
         }
-        .guide-card strong { color: #e5e9f0; }
+        .guide-card strong { color: var(--c-text); }
         .guide-card code {
-            background: #0b0d12;
-            color: #95a3ff;
+            background: var(--c-bg);
+            color: var(--c-accent-soft);
             padding: 2px 6px;
             border-radius: 4px;
             font-size: 0.8rem;
-            border: 1px solid #1c2230;
+            border: 1px solid var(--c-border);
         }
         .step-row {
             display: flex;
@@ -1251,9 +1247,9 @@ def render_instructions_tab():
             flex-shrink: 0;
             width: 26px;
             height: 26px;
-            background: rgba(124,140,255,0.15);
-            color: #95a3ff;
-            border: 1px solid rgba(124,140,255,0.35);
+            background: color-mix(in srgb, var(--c-accent) 15%, transparent);
+            color: var(--c-accent-soft);
+            border: 1px solid color-mix(in srgb, var(--c-accent) 35%, transparent);
             border-radius: 50%;
             display: flex;
             align-items: center;
@@ -1263,16 +1259,16 @@ def render_instructions_tab():
             margin-top: 1px;
         }
         .step-content { flex: 1; }
-        .step-content strong { color: #e5e9f0; }
+        .step-content strong { color: var(--c-text); }
         .step-content p {
-            color: #a0a8ba;
+            color: var(--c-text-muted-2);
             font-size: 0.86rem;
             line-height: 1.6;
             margin: 0;
         }
         .scenario-box {
-            background: #12151c;
-            border: 1px solid #1c2230;
+            background: var(--c-surface);
+            border: 1px solid var(--c-border);
             border-radius: 10px;
             padding: 22px 24px;
             margin-bottom: 14px;
@@ -1282,8 +1278,8 @@ def render_instructions_tab():
             font-weight: 600;
             margin-bottom: 16px;
         }
-        .scenario-blue h4 { color: #95a3ff; border-left: 3px solid #7c8cff; padding-left: 12px; }
-        .scenario-green h4 { color: #4ade80; border-left: 3px solid #4ade80; padding-left: 12px; }
+        .scenario-blue h4 { color: var(--c-accent-soft); border-left: 3px solid var(--c-accent); padding-left: 12px; }
+        .scenario-green h4 { color: var(--c-positive); border-left: 3px solid var(--c-positive); padding-left: 12px; }
         .scenario-box table {
             width: 100%;
             border-collapse: collapse;
@@ -1291,22 +1287,22 @@ def render_instructions_tab():
         }
         .scenario-box th {
             text-align: left;
-            color: #6b7385;
+            color: var(--c-text-faint);
             font-size: 0.70rem;
             font-weight: 600;
             text-transform: uppercase;
             letter-spacing: 0.06em;
             padding: 6px 10px;
-            border-bottom: 1px solid #1c2230;
+            border-bottom: 1px solid var(--c-border);
         }
         .scenario-box td {
-            color: #e5e9f0;
+            color: var(--c-text);
             font-size: 0.84rem;
             padding: 7px 10px;
-            border-bottom: 1px solid rgba(28,34,48,0.7);
+            border-bottom: 1px solid var(--c-border);
         }
         .scenario-box .note {
-            color: #8b94a8;
+            color: var(--c-text-muted);
             font-size: 0.80rem;
             font-style: italic;
             line-height: 1.65;
@@ -1322,19 +1318,19 @@ def render_instructions_tab():
             .nav-grid { grid-template-columns: 1fr; }
         }
         .nav-item {
-            background: #0e1118;
-            border: 1px solid #1c2230;
+            background: var(--c-bg-sunken);
+            border: 1px solid var(--c-border);
             border-radius: 6px;
             padding: 12px 14px;
         }
         .nav-item strong {
-            color: #ffffff;
+            color: var(--c-text-strong);
             font-size: 0.85rem;
             display: block;
             margin-bottom: 4px;
         }
         .nav-item span {
-            color: #8b94a8;
+            color: var(--c-text-muted);
             font-size: 0.78rem;
             line-height: 1.55;
         }
@@ -1717,17 +1713,17 @@ if st.session_state.sec_data is not None:
         # an empty deal: the user copied a link the UI told them was a firm.
         st.sidebar.markdown(
             f"""
-            <div style="background: rgba(251,191,36,0.06);
-                        border: 1px solid rgba(251,191,36,0.30);
+            <div style="background: color-mix(in srgb, var(--c-caution) 6%, transparent);
+                        border: 1px solid color-mix(in srgb, var(--c-caution) 30%, transparent);
                         border-radius: 6px;
                         padding: 8px 10px;
                         margin: 4px 0 6px 0;
                         font-size: 0.78rem;
-                        color: #c5cad6;
+                        color: var(--c-text-soft);
                         line-height: 1.4;">
-                <span style="color:#fbbf24; font-weight:600;">◐ Found — not applied yet</span><br>
-                <span style="color:#e5e9f0;">{_html.escape(_sec.firm_name)}</span>
-                <span style="color:#6b7385; font-size:0.72rem;">{_as_of}</span>
+                <span style="color:var(--c-caution); font-weight:600;">◐ Found — not applied yet</span><br>
+                <span style="color:var(--c-text);">{_html.escape(_sec.firm_name)}</span>
+                <span style="color:var(--c-text-faint); font-size:0.72rem;">{_as_of}</span>
             </div>
             """,
             unsafe_allow_html=True,
@@ -1744,17 +1740,17 @@ if st.session_state.sec_data is not None:
         # caption lost between other captions).
         st.sidebar.markdown(
             f"""
-            <div style="background: rgba(74,222,128,0.06);
-                        border: 1px solid rgba(74,222,128,0.30);
+            <div style="background: color-mix(in srgb, var(--c-positive) 6%, transparent);
+                        border: 1px solid color-mix(in srgb, var(--c-positive) 30%, transparent);
                         border-radius: 6px;
                         padding: 8px 10px;
                         margin: 4px 0 6px 0;
                         font-size: 0.78rem;
-                        color: #c5cad6;
+                        color: var(--c-text-soft);
                         line-height: 1.4;">
-                <span style="color:#4ade80; font-weight:600;">● SEC applied</span><br>
-                <span style="color:#e5e9f0;">{_html.escape(_sec.firm_name)}</span>
-                <span style="color:#6b7385; font-size:0.72rem;">{_as_of}</span>
+                <span style="color:var(--c-positive); font-weight:600;">● SEC applied</span><br>
+                <span style="color:var(--c-text);">{_html.escape(_sec.firm_name)}</span>
+                <span style="color:var(--c-text-faint); font-size:0.72rem;">{_as_of}</span>
             </div>
             """,
             unsafe_allow_html=True,
@@ -1772,7 +1768,7 @@ if st.session_state.sec_data is not None:
             f"<div style='font-size:0.72rem; margin: -2px 0 6px 0;'>"
             f"<a href='https://github.com/Jani7/ria-ma-calculator./issues/new"
             f"?title={_report_title}' target='_blank' "
-            f"style='color:#8b94a8;'>Report incorrect data</a></div>",
+            f"style='color:var(--c-text-muted);'>Report incorrect data</a></div>",
             unsafe_allow_html=True,
         )
     if st.sidebar.button("Clear SEC data", key="sec_clear_btn", use_container_width=True):
@@ -1923,7 +1919,7 @@ def _render_reconcile_dialog():
     def _dlg():
         # Full firm name + as-of date in a single subtitle line.
         st.markdown(
-            f"<div style='color:#c5cad6; font-size:0.92rem; font-weight:500; "
+            f"<div style='color:var(--c-text-soft); font-size:0.92rem; font-weight:500; "
             f"margin: -4px 0 4px 0;'>{_html.escape(sec.firm_name)}</div>",
             unsafe_allow_html=True,
         )
@@ -2237,6 +2233,10 @@ if auth.auth_available():
 st.sidebar.markdown("---")
 persistence.render_save_controls(_queue_apply)
 persistence.render_my_deals(_queue_apply)
+st.sidebar.caption(
+    "Light or dark: the app follows your device setting. To switch, open the "
+    "⋮ menu at the top right and choose Settings."
+)
 
 
 # ==============================================================================
@@ -2444,11 +2444,11 @@ with _hdr_left:
     st.markdown(
         """
         <div style="margin: 0 0 6px 0;">
-            <div style="font-size: 1.75rem; font-weight: 700; color: #ffffff;
+            <div style="font-size: 1.75rem; font-weight: 700; color: var(--c-text-strong);
                         letter-spacing: -0.02em; line-height: 1.15;">
                 RIA M&amp;A Calculator
             </div>
-            <div style="font-size: 0.92rem; color: #8b94a8; margin-top: 4px;">
+            <div style="font-size: 0.92rem; color: var(--c-text-muted); margin-top: 4px;">
                 Buyer-side acquisition economics for Registered Investment Advisors
             </div>
         </div>
@@ -2818,14 +2818,14 @@ with tab_summary:
                     },
                 )
                 fig_scatter.update_traces(marker=dict(size=10, opacity=0.78,
-                                                     line=dict(color="rgba(255,255,255,0.15)", width=0.5)))
+                                                     line=dict(color=theme.CHART_NEUTRAL, width=0.5)))
                 if valuation["adj_ebitda"] > 0:
                     fig_scatter.add_trace(go.Scatter(
                         x=[aum], y=[deal_ebitda_mult],
                         mode="markers",
                         name="Your Deal",
-                        marker=dict(symbol="star", size=22, color="#fbbf24",
-                                    line=dict(color="#0f1115", width=1.5)),
+                        marker=dict(symbol="star", size=22, color=COLORS[2],
+                                    line=dict(color=theme.CHART_NEUTRAL, width=1.5)),
                         hovertemplate=(
                             "Your Deal<br>AUM: $%{x:,.0f}<br>"
                             "EV/EBITDA: %{y:.1f}x<extra></extra>"
@@ -2914,7 +2914,7 @@ with tab_summary:
         x=components + ["Total"],
         y=values + [0],
         measure=["relative"] * len(components) + ["total"],
-        connector=dict(line=dict(color="#2d3748")),
+        connector=dict(line=dict(color=theme.CHART_NEUTRAL)),
         increasing=dict(marker=dict(color=COLORS[0])),
         totals=dict(marker=dict(color=COLORS[1])),
         text=[fmt_dollar(v) for v in values] + [fmt_dollar(purchase_price)],
@@ -3000,7 +3000,7 @@ with tab_financials:
     display_pf_fmt = display_pf[pf_cols].copy()
     for col in display_pf_fmt.columns:
         if col != "year":
-            display_pf_fmt[col] = display_pf_fmt[col].apply(lambda x: f"${x:,.0f}")
+            display_pf_fmt[col] = display_pf_fmt[col].apply(fmt_dollar_full)
     display_pf_fmt.columns = col_names
     st.dataframe(display_pf_fmt, use_container_width=True, hide_index=True)
     _sel = ins.select_insight(deal_insights, "financials")
@@ -3024,7 +3024,7 @@ with tab_financials:
         comb_fmt = combined[["year", "combined_revenue", "combined_ebitda", "combined_aum"]].copy()
         for col in comb_fmt.columns:
             if col != "year":
-                comb_fmt[col] = comb_fmt[col].apply(lambda x: f"${x:,.0f}")
+                comb_fmt[col] = comb_fmt[col].apply(fmt_dollar_full)
         comb_fmt.columns = ["Year", "Combined Revenue", "Combined EBITDA", "Combined AUM"]
         st.dataframe(comb_fmt, use_container_width=True, hide_index=True)
 
@@ -3231,7 +3231,7 @@ with tab_returns:
             x=sc_data["year"], y=sc_data["cumulative_proceeds"],
             name=sc_name, mode="lines+markers",
         ))
-    fig_seller.add_hline(y=purchase_price, line_dash="dash", line_color="#fc8181",
+    fig_seller.add_hline(y=purchase_price, line_dash="dash", line_color=COLORS[3],
                          annotation_text="Purchase Price")
     fig_seller.update_layout(
         **plotly_layout(),
@@ -3249,7 +3249,7 @@ with tab_returns:
         note_fmt = note_amort.copy()
         for col in note_fmt.columns:
             if col not in ("year",):
-                note_fmt[col] = note_fmt[col].apply(lambda x: f"${x:,.0f}")
+                note_fmt[col] = note_fmt[col].apply(fmt_dollar_full)
         note_fmt.columns = ["Year", "Beginning Balance", "Payment", "Interest", "Principal", "Ending Balance", "Balloon"]
         st.dataframe(note_fmt, use_container_width=True, hide_index=True)
     else:
@@ -3278,7 +3278,7 @@ with tab_financials:
         has_balloon = "balloon_payment" in loan_fmt.columns and loan_fmt["balloon_payment"].sum() > 0
         fmt_cols = [c for c in loan_fmt.columns if c != "year"]
         for col in fmt_cols:
-            loan_fmt[col] = loan_fmt[col].apply(lambda x: f"${x:,.0f}")
+            loan_fmt[col] = loan_fmt[col].apply(fmt_dollar_full)
 
         if has_balloon:
             loan_fmt.columns = ["Year", "Beg Balance", "Payment", "Interest", "Principal", "End Balance", "Balloon"]
@@ -3328,7 +3328,7 @@ with tab_financials:
             text=[f"{d:.2f}x" for d in dscr_data["dscr"]],
             textposition="outside",
         ))
-        fig_dscr.add_hline(y=1.25, line_dash="dash", line_color="#ed8936",
+        fig_dscr.add_hline(y=1.25, line_dash="dash", line_color=COLORS[2],
                            annotation_text="1.25x Target")
         fig_dscr.update_layout(
             **plotly_layout(),
@@ -3386,8 +3386,8 @@ with tab_integration:
         )
         st.session_state["int_expense_base"] = _int_expense_base_w
         st.caption(
-            f"Starting value: ${_auto_expense:,.0f} "
-            f"(your inputs: Revenue ${annual_revenue:,.0f} − EBITDA ${ebitda:,.0f}). "
+            f"Starting value: \\${_auto_expense:,.0f} "
+            f"(your inputs: revenue \\${annual_revenue:,.0f} − EBITDA \\${ebitda:,.0f}). "
             "Edit if diligence shows a different number."
         )
     with in2:
@@ -3528,20 +3528,20 @@ with tab_integration:
     fig_int = go.Figure()
     fig_int.add_trace(go.Bar(
         x=schedule["year"], y=schedule["cost_takeout"],
-        name="Cost Takeout", marker_color="#48bb78",
+        name="Cost Takeout", marker_color=COLORS[1],
     ))
     fig_int.add_trace(go.Bar(
         x=schedule["year"], y=schedule["revenue_uplift"],
-        name="Revenue Uplift", marker_color="#4299e1",
+        name="Revenue Uplift", marker_color=COLORS[5],
     ))
     fig_int.add_trace(go.Bar(
         x=schedule["year"], y=-schedule["capture_cost"],
-        name="Capture Cost", marker_color="#fc8181",
+        name="Capture Cost", marker_color=COLORS[3],
     ))
     fig_int.add_trace(go.Scatter(
         x=schedule["year"], y=schedule["net_synergy"],
         name="Net Synergy", mode="lines+markers",
-        line=dict(color="#f6e05e", width=3),
+        line=dict(color=COLORS[2], width=3),
     ))
     fig_int.update_layout(
         **plotly_layout(),
@@ -3561,7 +3561,7 @@ with tab_integration:
     disp = schedule.copy()
     for col in ["cost_takeout", "revenue_uplift", "capture_cost",
                 "net_synergy", "cumulative_synergy"]:
-        disp[col] = disp[col].apply(lambda v: f"${v:,.0f}")
+        disp[col] = disp[col].apply(fmt_dollar_full)
     disp.columns = ["Year", "Cost Takeout", "Revenue Uplift",
                     "Capture Cost", "Net Synergy", "Cumulative"]
     st.dataframe(disp, use_container_width=True, hide_index=True)

@@ -782,9 +782,9 @@ def render_my_deals(queue_fn):
         name = str(row.get("name") or "Untitled")
         updated = str(row.get("updated_at") or "")[:10]
         st.sidebar.markdown(
-            f"<div style='font-size:0.85rem; color:#e5e9f0; margin-top:6px;'>"
+            f"<div style='font-size:0.85rem; color:var(--c-text); margin-top:6px;'>"
             f"{_html.escape(name)}"
-            f" <span style='color:#6b7385; font-size:0.72rem;'>· {updated}</span></div>",
+            f" <span style='color:var(--c-text-faint); font-size:0.72rem;'>· {updated}</span></div>",
             unsafe_allow_html=True,
         )
         c1, c2, c3 = st.sidebar.columns(3)

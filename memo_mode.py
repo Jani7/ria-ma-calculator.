@@ -1280,7 +1280,7 @@ def _page3_html(d):
         dscr_val = f'{fmt_dscr(ret["min_dscr"])} (Y{ret["min_dscr_year"]})'
     p.append('<div class="memo-stat-strip">')
     p.append(_stat_tile("5Y IRR", fmt_irr(ret["irr5"]), dots["irr"]))
-    p.append(_stat_tile("5Y cash-on-cash", fmt_mult(ret["coc5"]), dots["coc"]))
+    p.append(_stat_tile("5Y cash return, pre-exit", fmt_mult(ret["coc5"]), dots["coc"]))
     p.append(_stat_tile("Breakeven", be_disp, dots["be"]))
     p.append(_stat_tile("Lowest DSCR", dscr_val, dots["dscr"]))
     p.append('</div>')

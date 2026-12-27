@@ -105,7 +105,7 @@ def generate_pdf(purchase_price, multiples, eboc, pro_forma, returns,
         irr_txt = f"{irr*100:.1f}%" if irr_is_meaningful(irr) else "n/a"
         coc_txt = f"{coc:.2f}x" if isinstance(coc, (int, float)) and math.isfinite(coc) else "n/a"
         pdf.kv_row(f"Year {yr} IRR:", irr_txt)
-        pdf.kv_row(f"Year {yr} Cash-on-Cash:", coc_txt)
+        pdf.kv_row(f"Year {yr} Cash Return (pre-exit):", coc_txt)
     pdf.kv_row("Breakeven Year:", str(returns["breakeven_year"]))
     pdf.kv_row("Total Cash Invested:", fmt_d(returns["total_cash_invested"]))
     pdf.ln(3)
@@ -700,7 +700,7 @@ def generate_memo_pdf(ctx, extras):
     _m_stat_row(
         pdf,
         [("5Y IRR", fmt_irr(ret["irr5"])),
-         ("5Y cash-on-cash", fmt_mult(ret["coc5"])),
+         ("5Y cash return, pre-exit", fmt_mult(ret["coc5"])),
          ("Breakeven", _breakeven_parts(ret["breakeven"])[0]),
          ("Lowest DSCR", dscr_val)],
         42.5,

@@ -47,3 +47,6 @@ env/
 data/adv_current.parquet
 data/adv_*.parquet
 data/deals.db
+
+# Test caches
+.pytest_cache/

@@ -502,6 +502,12 @@ def build_pro_forma(
         yr_tax_benefit = 0
         if tax_rate > 0:
             note_interest = note_row["interest"].iloc[0] if len(note_row) > 0 else 0
+            # A PIK standstill row displays accrued interest in the existing
+            # `interest` column, but has no cash payment.  Preserve the prior
+            # cash-flow behavior by limiting the tax benefit to cash-paid
+            # note interest.
+            if len(note_row) > 0 and note_row["payment"].iloc[0] == 0:
+                note_interest = 0
             deductible_interest = yr_debt_interest + note_interest
             yr_tax_benefit = deductible_interest * tax_rate
 
@@ -710,7 +716,8 @@ def build_seller_note_amortization(
     amort_payment = _pmt(rate, term, principal) if term > 0 else 0
 
     for yr in range(1, total_years + 1):
-        interest = balance * rate
+        beg_balance = balance
+        interest = beg_balance * rate
         balloon_pmt = 0
 
         if yr <= standstill_years:
@@ -722,8 +729,21 @@ def build_seller_note_amortization(
                 # Accrue interest (PIK — added to balance)
                 payment = 0
                 princ_paid = 0
-                balance += interest
-                interest = 0  # Not a cash payment
+                # Keep the accrued interest visible in the existing interest
+                # column.  Payment remains the cash-interest field and stays
+                # zero during PIK years.
+                end_bal = beg_balance + interest
+                rows.append({
+                    "year": yr,
+                    "beg_balance": beg_balance,
+                    "payment": payment,
+                    "interest": interest,
+                    "principal_paid": princ_paid,
+                    "end_balance": max(end_bal, 0),
+                    "balloon_payment": balloon_pmt,
+                })
+                balance = max(end_bal, 0)
+                continue
         else:
             # Active amortization period
             if yr == standstill_years + 1 and not io_during_standstill and standstill_years > 0:
@@ -738,7 +758,7 @@ def build_seller_note_amortization(
 
         rows.append({
             "year": yr,
-            "beg_balance": balance,
+            "beg_balance": beg_balance,
             "payment": payment,
             "interest": interest,
             "principal_paid": princ_paid,
@@ -1074,6 +1094,26 @@ def sensitivity_irr(
             params["attrition_rate"] = att
 
             pf = build_pro_forma(**{k: v for k, v in params.items() if k in _PRO_FORMA_PARAMS})
+            debt_amount = (
+                params["purchase_price"]
+                * params["pct_upfront"]
+                * (1 - params["pct_self_funded"])
+            )
+            loan_schedule = build_loan_amortization(
+                debt_amount,
+                params["loan_rate"],
+                params["loan_term"],
+                io_years=params.get("loan_io_years", 0),
+                balloon=params.get("loan_balloon", False),
+                amort_years=params.get("loan_amort_years", 0),
+            )
+            note_schedule = build_seller_note_amortization(
+                params["purchase_price"] * params["pct_seller_note"],
+                params["note_rate"],
+                params["note_term"],
+                standstill_years=params.get("note_standstill_years", 0),
+                io_during_standstill=params.get("note_io_during_standstill", False),
+            )
             returns = compute_irr_and_returns(
                 pf,
                 params["purchase_price"],
@@ -1081,6 +1121,9 @@ def sensitivity_irr(
                 params["pct_self_funded"],
                 params.get("pct_equity_rollover", 0),
                 params.get("pct_recurring", 100),
+                loan_schedule=loan_schedule,
+                note_schedule=note_schedule,
+                pct_seller_note=params.get("pct_seller_note", 0),
             )
             # IRR is None for degenerate inputs (no equity). Map to NaN so
             # the heatmap masks the cell rather than charting a misleading 0.

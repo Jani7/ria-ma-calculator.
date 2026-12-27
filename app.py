@@ -370,6 +370,33 @@ _THEME_CSS = """
     .metric-card .neutral  { color: #ffffff; }
     .metric-card .accent   { color: #95a3ff; }
 
+    /* ---- Empty-state preview of the five tabs --------------------------- */
+    .empty-preview {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+        gap: 12px;
+        margin-bottom: 8px;
+    }
+    .empty-preview > div {
+        background: #12151c;
+        border: 1px solid #1c2230;
+        border-radius: 10px;
+        padding: 14px;
+    }
+    .empty-preview h4 {
+        color: #e5e9f0;
+        font-size: 0.9rem;
+        font-weight: 600;
+        margin: 0 0 6px 0;
+        padding: 0;
+    }
+    .empty-preview p {
+        color: #8b94a8;
+        font-size: 0.82rem;
+        line-height: 1.45;
+        margin: 0;
+    }
+
     /* ---- Section headers ---------------------------------------------- */
     .section-header {
         color: #e5e9f0;
@@ -734,6 +761,99 @@ def _apply_pending():
         st.session_state[key] = value
     st.session_state.pending_apply.clear()
 
+
+# -- Sample deals ---------------------------------------------------------------
+# A first-time visitor should see a finished analysis within one click, not a
+# form. Each sample is a full deal-state dict (same shape as a share link), so
+# it loads through persistence.restore_deal_state and inherits its clamping.
+# Both carry every structure key so switching samples never leaves a stale
+# term behind from the previous one.
+# Settings both samples reset to their app defaults. restore_deal_state only
+# writes the keys it is given, so anything left out would carry over from
+# whatever deal was on screen before (a balloon loan, a tax rate, a manual
+# integration override) and quietly change the sample's numbers.
+_SAMPLE_COMMON = {
+    "loan_io": 0, "loan_balloon": False, "tax_rate": 0,
+    "manual_integration": False, "additional_staff": 0, "show_combined": False,
+    "int_cost_takeout_pct": 0.14, "int_revenue_uplift_pct": 0.07,
+    "int_capture_multiple": 1.25,
+    "int_buyer_compliance": True, "int_buyer_tech": True,
+    "int_buyer_backoffice": True, "int_buyer_planning": False,
+}
+
+SAMPLE_DEALS = {
+    "tuck_in": {
+        "label": "$500M tuck-in",
+        "blurb": "Mature, relationship-driven practice. Heavier note and "
+                 "earnout to protect against client attrition.",
+        "state": {
+            "aum": 500_000_000, "revenue": 4_000_000, "ebitda": 1_400_000,
+            "owner_comp": 500_000, "num_clients": 150,
+            "rev_growth_pct": 4.0, "pct_recurring": 90, "attrition_rate": 7.0,
+            "price_method": "Enter Price", "purchase_price": 8_000_000,
+            "pct_upfront_cash": 50, "pct_seller_note": 25,
+            "pct_earnout": 20, "pct_equity_rollover": 5,
+            "note_rate": 5.0, "note_term": 5, "note_standstill": 1, "note_io": True,
+            "earnout_period": 3, "earnout_metric": "Revenue Retention",
+            "earnout_floor": 0, "earnout_cap": 125, "earnout_cliff": False,
+            "pct_self_funded": 40, "loan_rate": 7.0, "loan_term": 5,
+            "consulting_fee": 150_000, "consult_yrs": 2,
+            "noncompete": 100_000, "nc_yrs": 3,
+            "int_expense_base": 2_600_000,  # revenue less EBITDA
+        },
+    },
+    "platform": {
+        "label": "$1B platform deal",
+        "blurb": "Well-run firm with an institutional book and a departing "
+                 "founder. Mostly cash, moderate leverage.",
+        "state": {
+            "aum": 1_000_000_000, "revenue": 7_500_000, "ebitda": 3_000_000,
+            "owner_comp": 750_000, "num_clients": 350,
+            "rev_growth_pct": 6.0, "pct_recurring": 95, "attrition_rate": 4.0,
+            "price_method": "Enter Price", "purchase_price": 18_000_000,
+            "pct_upfront_cash": 60, "pct_seller_note": 20,
+            "pct_earnout": 15, "pct_equity_rollover": 5,
+            "note_rate": 5.0, "note_term": 5, "note_standstill": 0, "note_io": True,
+            "earnout_period": 3, "earnout_metric": "Revenue Retention",
+            "earnout_floor": 0, "earnout_cap": 125, "earnout_cliff": False,
+            "pct_self_funded": 50, "loan_rate": 6.5, "loan_term": 7,
+            "consulting_fee": 150_000, "consult_yrs": 2,
+            "noncompete": 100_000, "nc_yrs": 3,
+            "int_expense_base": 4_500_000,  # revenue less EBITDA
+        },
+    },
+}
+
+
+def _load_sample_deal(sample_key: str) -> None:
+    """Replace the current deal with a sample and land on the calculator.
+
+    A sample is nobody's SEC filing, so any firm provenance from an earlier
+    lookup is retired first; otherwise the memo would stamp a real firm's name
+    on illustrative numbers.
+    """
+    st.session_state.sec_data = None
+    st.session_state.pending_reconcile = False
+    st.session_state.last_loaded_crd = None
+    _clear_sec_applied()
+    _queue_apply("sec_search", "")
+    persistence.restore_deal_state(
+        {**_SAMPLE_COMMON, **SAMPLE_DEALS[sample_key]["state"]}, _queue_apply)
+    st.session_state.show_calculator = True
+    st.rerun()
+
+
+def _render_sample_deal_buttons(key_prefix: str) -> None:
+    """Two side-by-side sample-deal buttons with a one-line description each."""
+    _cols = st.columns(len(SAMPLE_DEALS))
+    for _col, (_skey, _sample) in zip(_cols, SAMPLE_DEALS.items()):
+        with _col:
+            if st.button(f"Load sample: {_sample['label']}",
+                         key=f"{key_prefix}_{_skey}", use_container_width=True):
+                _load_sample_deal(_skey)
+            st.caption(_sample["blurb"])
+
+
 def plotly_layout() -> dict:
     """Return the Plotly layout kwargs for the dark theme. Function (not
     constant) so calling sites can still pass it as **kwargs; kept as a
@@ -759,13 +879,16 @@ COLORS = ["#7c8cff", "#4ade80", "#fbbf24", "#f87171", "#c084fc", "#67e8f9"]
 
 # -- Helpers -------------------------------------------------------------------
 def fmt_dollar(val):
-    if abs(val) >= 1e9:
-        return f"${val/1e9:,.1f}B"
-    if abs(val) >= 1e6:
-        return f"${val/1e6:,.1f}M"
-    if abs(val) >= 1e3:
-        return f"${val/1e3:,.0f}K"
-    return f"${val:,.0f}"
+    # Sign goes outside the currency symbol: "-$200K", never "$-200K".
+    sign = "-" if val < 0 else ""
+    mag = abs(val)
+    if mag >= 1e9:
+        return f"{sign}${mag/1e9:,.1f}B"
+    if mag >= 1e6:
+        return f"{sign}${mag/1e6:,.1f}M"
+    if mag >= 1e3:
+        return f"{sign}${mag/1e3:,.0f}K"
+    return f"{sign}${mag:,.0f}"
 
 
 def fmt_pct(val):
@@ -1051,7 +1174,7 @@ def render_welcome_page():
                 <div class="how-step">
                     <div class="num">4</div>
                     <h4>Export the memo</h4>
-                    <p>Click Export PDF at the bottom of the calculator to download a full one-page deal memo with valuation, structure, returns, and integration economics.</p>
+                    <p>Open the Deal Memo tab for a committee-ready summary you can download as a PDF, or copy a share link that opens this exact deal.</p>
                 </div>
             </div>
         </div>
@@ -1063,6 +1186,14 @@ def render_welcome_page():
         if st.button("Open the calculator  →", type="primary", use_container_width=True):
             st.session_state.show_calculator = True
             st.rerun()
+    st.markdown(
+        '<div class="cta-hint" style="margin-bottom: 10px;">'
+        'Or see a finished analysis first:</div>',
+        unsafe_allow_html=True,
+    )
+    _l2, _samples_col, _r2 = st.columns([1, 2, 1])
+    with _samples_col:
+        _render_sample_deal_buttons("welcome_sample")
 
     # "Inputs are session-only" stopped being true the moment save/share
     # shipped. The honest version still leads with the same promise (no
@@ -2308,7 +2439,7 @@ deal_insights = ins.compute_all_insights(_insight_ctx)
 def _show_help_dialog():
     render_instructions_tab()
 
-_hdr_left, _hdr_right = st.columns([6, 1])
+_hdr_left, _hdr_home, _hdr_help = st.columns([6, 1, 1.3])
 with _hdr_left:
     st.markdown(
         """
@@ -2324,12 +2455,14 @@ with _hdr_left:
         """,
         unsafe_allow_html=True,
     )
-with _hdr_right:
+with _hdr_home:
     st.markdown("<div style='height: 14px;'></div>", unsafe_allow_html=True)
     if st.button("← Home", key="back_home", use_container_width=True):
         st.session_state.show_calculator = False
         st.rerun()
-    if st.button("Help & Examples", key="show_help_btn", use_container_width=True):
+with _hdr_help:
+    st.markdown("<div style='height: 14px;'></div>", unsafe_allow_html=True)
+    if st.button("Help", key="show_help_btn", use_container_width=True):
         _show_help_dialog()
 
 # Out-of-scope warning for mega-RIAs. When AUM > $10B the revenue proxy is
@@ -2374,6 +2507,13 @@ _ESSENTIAL_INPUTS = [
     ("owner_comp", "Owner's Compensation ($)", True),
     ("purchase_price", "Purchase Price ($)", True),
 ]
+# Placeholders are sized to one coherent mid-market deal so the six empty
+# fields read as an example, not as six copies of the same number.
+_ESSENTIAL_PLACEHOLDERS = {
+    "aum": "e.g. 500,000,000", "revenue": "e.g. 4,000,000",
+    "num_clients": "e.g. 150", "ebitda": "e.g. 1,400,000",
+    "owner_comp": "e.g. 500,000", "purchase_price": "e.g. 8,000,000",
+}
 _essential_current = {
     "aum": aum, "revenue": annual_revenue, "num_clients": num_clients,
     "ebitda": ebitda, "owner_comp": owner_comp, "purchase_price": purchase_price,
@@ -2403,7 +2543,7 @@ if _missing_essentials:
             for _i, (_k, _label, _is_cur) in enumerate(_missing_essentials):
                 with _cols[_i % len(_cols)]:
                     st.text_input(_label, key=f"_prompt_{_k}",
-                                  placeholder="e.g. 1,600,000" if _is_cur else "e.g. 200")
+                                  placeholder=_ESSENTIAL_PLACEHOLDERS[_k])
             if st.form_submit_button("Apply", type="primary"):
                 _applied_any = False
                 for _k, _label, _is_cur in _missing_essentials:
@@ -2420,6 +2560,70 @@ if _missing_essentials:
                 if _applied_any:
                     st.rerun()
 
+# ---- Empty state ---------------------------------------------------------------
+# With no firm data every tile below would read $0 / n/a — a wall of zeros that
+# looks broken to a first-time visitor. Until there is a firm to analyze, show
+# the ways to start and what the analysis will contain, and stop there.
+if aum == 0 and annual_revenue == 0 and ebitda == 0:
+    st.markdown(
+        '<div class="section-header">Or start from a sample deal</div>',
+        unsafe_allow_html=True,
+    )
+    _render_sample_deal_buttons("empty_sample")
+    st.markdown(
+        """
+        <div class="section-header">What you will get</div>
+        <div class="empty-preview">
+            <div><h4>Deal Summary</h4><p>What the firm is worth, a suggested structure, and a go / caution / reconsider read on your price.</p></div>
+            <div><h4>Financials</h4><p>Seven-year pro forma, debt schedule, and coverage by year.</p></div>
+            <div><h4>Returns &amp; Stress</h4><p>IRR, breakeven, and where the deal breaks if clients leave or growth slows.</p></div>
+            <div><h4>Integration</h4><p>Cost and revenue synergies, what they cost to capture, and when they arrive.</p></div>
+            <div><h4>Deal Memo</h4><p>A committee-ready memo you can download as a PDF or share as a link.</p></div>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
+    render_site_footer()
+    st.stop()
+
+# ---- Structure guard -----------------------------------------------------------
+# Upfront + note + earnout + rollover is the purchase price. When the four
+# sliders do not sum to 100%, buyer equity, debt, and seller proceeds each
+# describe a different total, and every return metric below is precise-looking
+# nonsense. A sidebar warning was easy to miss, so stop here instead.
+if abs(deal_total - 1.0) > 0.01:
+    st.error(
+        f"**The deal structure adds up to {deal_total*100:.0f}% of the purchase "
+        "price, not 100%.** Open *Deal Structure* in the sidebar and adjust the "
+        "upfront cash, seller note, earnout, and rollover sliders until they "
+        "total 100%. Results are hidden until then, because returns computed "
+        "on a mismatched structure would be wrong."
+    )
+    render_site_footer()
+    st.stop()
+
+# ---- Executive read ------------------------------------------------------------
+# One line a time-poor reader can take in before any tab: the overall screen
+# result and how many of the checks are behind it. Same verdict the memo prints.
+_verdict, _verdict_counts = ins.verdict_from_insights(deal_insights)
+st.markdown(ins.render_verdict_bar(_verdict, _verdict_counts), unsafe_allow_html=True)
+if _verdict != "INCOMPLETE":
+    st.caption(
+        "A screening read from six model checks (price vs. valuation, returns, "
+        "debt coverage, comps, synergies, attrition headroom). The flags behind "
+        "it are shown in each tab. It is not a recommendation."
+    )
+
+# Recurring revenue drives both the valuation multiple and the exit multiple.
+# The slider starts at 0 so the app never invents a number, but an untouched 0
+# is read by the engine as "no recurring revenue", which understates the firm.
+if pct_recurring == 0:
+    st.warning(
+        "**Recurring revenue is set to 0%.** Most fee-based RIAs are 80–95% "
+        "recurring. Set *% Recurring Revenue* in the sidebar, because valuation and "
+        "exit value both depend on it."
+    )
+
 tab_summary, tab_financials, tab_returns, tab_integration, tab_memo = st.tabs([
     "Deal Summary", "Financials", "Returns & Stress", "Integration", "Deal Memo",
 ])
@@ -2428,16 +2632,6 @@ tab_summary, tab_financials, tab_returns, tab_integration, tab_memo = st.tabs([
 # TAB 1 -- Deal Summary
 # ==============================================================================
 with tab_summary:
-    # Empty state: when the user hasn't entered firm data yet, surface a
-    # clear get-started callout. The metrics below still render (as zeros)
-    # so the user can see the layout they'll fill in.
-    if aum == 0 and annual_revenue == 0 and ebitda == 0:
-        st.info(
-            "**Get started.** Search for a firm by name in the sidebar to "
-            "auto-fill from SEC Form ADV, or fill in the essentials in the "
-            "card above. The calculator updates live as you type."
-        )
-
     # ---- Valuation Band (banker-MD memo, Part B) ----
     # The headline answer to "what is this firm worth?" — a defensible
     # range built from a multi-factor model the user can stress-test, NOT
@@ -2685,7 +2879,12 @@ with tab_summary:
         price_per_client = purchase_price / num_clients if num_clients else 0
         st.markdown(metric_card("Price / Client", fmt_dollar(price_per_client), "neutral"), unsafe_allow_html=True)
 
-    st.markdown('<div class="section-header">EBOC Calculation</div>', unsafe_allow_html=True)
+    st.markdown('<div class="section-header">Owner-Adjusted Earnings (EBOC)</div>', unsafe_allow_html=True)
+    st.caption(
+        "EBOC is earnings before owner compensation: EBITDA, plus what the owner "
+        "is paid today, minus what a market-rate replacement would cost. It is "
+        "the earnings figure a buyer actually acquires."
+    )
     ec1, ec2, ec3, ec4 = st.columns(4)
     with ec1:
         st.markdown(metric_card("EBITDA", fmt_dollar(ebitda), "neutral"), unsafe_allow_html=True)
@@ -2750,7 +2949,8 @@ with tab_summary:
             coc_display, coc_class = "n/a", "neutral"
         else:
             coc_display, coc_class = f"{coc5:.2f}x", "positive" if coc5 > 1 else "negative"
-        st.markdown(metric_card("5-Yr Cash/Cash", coc_display, coc_class), unsafe_allow_html=True)
+        # Operating cash only: exit proceeds are in the IRR, not in this tile.
+        st.markdown(metric_card("5-Yr Cash Return, pre-exit", coc_display, coc_class), unsafe_allow_html=True)
     with k3:
         st.markdown(metric_card("Breakeven Year", str(returns["breakeven_year"]), "neutral"), unsafe_allow_html=True)
     with k4:
@@ -3438,9 +3638,13 @@ with tab_memo:
 # FOOTER -- PDF Export
 # ==============================================================================
 st.markdown("---")
-st.markdown("### Export Analysis")
+st.markdown("### Export the detailed analysis")
+st.caption(
+    "Every schedule and table in one PDF, for the working file. For the short "
+    "committee-ready version, use the download button in the Deal Memo tab."
+)
 
-if st.button("Export Full Analysis to PDF", type="primary"):
+if st.button("Prepare detailed PDF", type="primary"):
     try:
         from pdf_export import generate_pdf
         pdf_bytes = generate_pdf(
@@ -3484,7 +3688,7 @@ if st.button("Export Full Analysis to PDF", type="primary"):
         logging.exception("PDF generation failed (%s)", type(e).__name__)
         st.error("PDF generation failed. Please try again or contact support if the issue persists.")
 
-st.markdown("### Share This Deal")
+st.markdown("### Share this deal")
 st.caption(
     "Anyone with this link opens this exact deal — no sign-in needed. "
     "The link carries every input you entered, so treat it like the deal "

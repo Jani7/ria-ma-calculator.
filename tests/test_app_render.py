@@ -3,8 +3,8 @@
 Executes app.py in-process via streamlit.testing.v1.AppTest — catches the
 class of runtime failures that AST checks and module imports can't see
 (bad kwargs at render time, Streamlit API misuse, session-state key
-collisions). Three passes: welcome page, calculator with zero inputs,
-calculator with scenario-1 firm data.
+collisions). Passes: welcome page, empty-state calculator, sample-deal load,
+structure guard, calculator with scenario-1 firm data.
 
 Run: python tests/test_app_render.py   (from ria_ma_calculator/)
 """
@@ -36,10 +36,34 @@ check("welcome page renders", at)
 at.session_state["show_calculator"] = True
 at.run()
 check("calculator renders at zero inputs", at)
+# The empty state shows ways to start, never a wall of $0 tiles: no tabs yet.
 n_tabs = len(at.tabs)
-print(f"      tabs found: {n_tabs} (expect 5)")
-if n_tabs != 5:
-    FAILURES.append(("tab count", n_tabs))
+print(f"      tabs found: {n_tabs} (expect 0 - empty state)")
+if n_tabs != 0:
+    FAILURES.append(("empty-state tab count", n_tabs))
+
+# Pass 2b — one click on a sample deal lands on a full analysis
+_sample_btn = [b for b in at.button if b.key == "empty_sample_tuck_in"]
+if not _sample_btn:
+    FAILURES.append(("sample-deal button missing", None))
+else:
+    _sample_btn[0].click()
+    at.run()
+    check("sample deal loads", at)
+    if len(at.tabs) != 5:
+        FAILURES.append(("sample-deal tab count", len(at.tabs)))
+    if at.session_state["aum"] != "500,000,000":
+        FAILURES.append(("sample-deal AUM", at.session_state["aum"]))
+    print(f"      tabs found: {len(at.tabs)} (expect 5), AUM {at.session_state['aum']}")
+
+    # Pass 2c — a structure that does not total 100% hides the results
+    at.session_state["pct_earnout"] = 40
+    at.run()
+    check("structure guard renders", at)
+    if len(at.tabs) != 0 or not any("not 100%" in e.value for e in at.error):
+        FAILURES.append(("structure guard did not block", len(at.tabs)))
+    print(f"      structure guard: tabs {len(at.tabs)} (expect 0), errors {len(at.error)}")
+    at.session_state["pct_earnout"] = 20
 
 # Pass 3 — calculator with scenario-1 firm data via session state
 # (comma strings for currency/count keys — the widget contract)
@@ -54,6 +78,8 @@ at.session_state["pct_recurring"] = 90
 at.session_state["attrition_rate"] = 5.0
 at.run()
 check("calculator renders with scenario-1 data", at)
+if len(at.tabs) != 5:
+    FAILURES.append(("scenario-1 tab count", len(at.tabs)))
 
 print()
 if FAILURES:

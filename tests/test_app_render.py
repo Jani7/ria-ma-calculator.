@@ -42,6 +42,26 @@ print(f"      tabs found: {n_tabs} (expect 0 - empty state)")
 if n_tabs != 0:
     FAILURES.append(("empty-state tab count", n_tabs))
 
+# Pass 2a — the guided quick-start form reaches the full analysis.
+quick = AppTest.from_file(APP, default_timeout=120)
+quick.run()
+quick.session_state["show_calculator"] = True
+quick.run()
+for key, value in {
+    "_quick_aum": "500,000,000", "_quick_revenue": "4,000,000",
+    "_quick_ebitda": "1,400,000", "_quick_owner": "500,000",
+}.items():
+    quick.session_state[key] = value
+_quick_button = [b for b in quick.button if b.label == "Show me a first answer"]
+if not _quick_button:
+    FAILURES.append(("quick-start button missing", None))
+else:
+    _quick_button[0].click()
+    quick.run()
+    check("quick start reaches analysis", quick)
+    if len(quick.tabs) != 5:
+        FAILURES.append(("quick-start tab count", len(quick.tabs)))
+
 # Pass 2b — one click on a sample deal lands on a full analysis
 _sample_btn = [b for b in at.button if b.key == "empty_sample_tuck_in"]
 if not _sample_btn:
@@ -55,6 +75,23 @@ else:
     if at.session_state["aum"] != "500,000,000":
         FAILURES.append(("sample-deal AUM", at.session_state["aum"]))
     print(f"      tabs found: {len(at.tabs)} (expect 5), AUM {at.session_state['aum']}")
+    if any('<div class="wc-strip">' in getattr(m, "value", "") for m in at.markdown):
+        FAILURES.append(("sample load showed what-changed strip", None))
+
+    # One ordinary input change creates the strip, and an advisor Apply click
+    # queues a new input without causing a render exception.
+    at.session_state["purchase_price"] = "7,500,000"
+    at.run()
+    check("what-changed strip renders", at)
+    if not any('<div class="wc-strip">' in getattr(m, "value", "") for m in at.markdown):
+        FAILURES.append(("what-changed strip missing", None))
+    _advisor_apply = [b for b in at.button if str(b.key).startswith("advisor_apply_")]
+    if _advisor_apply:
+        _advisor_apply[0].click()
+        at.run()
+        check("next-moves apply renders", at)
+    else:
+        FAILURES.append(("next-moves Apply button missing", None))
 
     # Pass 2c — a structure that does not total 100% hides the results
     at.session_state["pct_earnout"] = 40

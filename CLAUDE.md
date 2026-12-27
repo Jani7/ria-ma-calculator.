@@ -22,6 +22,7 @@ Buyer-side acquisition economics calculator for Registered Investment Advisors (
 ```
 ria_ma_calculator/
   app.py                    # Streamlit UI, sidebar, five tabs, orchestration
+  advisor.py               # Pure, engine-evaluated guided-flow headlines and moves
   calculations.py           # Pure financial engine and sensitivity functions
   insights.py               # Insight selection, severity, verdict, and rendering
   memo_mode.py              # Five-page on-screen deal memo and memo digest
@@ -112,6 +113,18 @@ python scripts/validate_adv_data.py --new /tmp/adv.parquet --manifest /tmp/adv.m
 Install dependencies with `pip install -r requirements.txt`, run the app with `streamlit run app.py`, and run each suite as a script (`python tests/test_insights.py`, etc.; see README for the list). Only `tests/test_adv_validation.py` is a pytest suite. The suite covers ADV source resolution and validation, AppTest rendering, insights, IRR surfaces, memo output, persistence, and share-link provenance. Some modules also support their documented plain-assert test entry points when pytest is unavailable.
 
 Use function names rather than line numbers when referring to implementation details; line numbers move frequently.
+
+## Guided flow
+
+`advisor.py` is the pure, Streamlit-free guided-flow layer: it produces headline outputs, input diffs, next moves, and a maximum price using the existing calculation engine. The What Changed strip keeps a settled snapshot and its predecessor; it rolls them only when canonical deal inputs actually differ, and sample/share restores reset the baseline. Suggestions are deterministic engine evaluations and are never LLM-generated.
+
+Rules for the guided flow:
+
+- Suggestions are judged by the app's real verdict (`insights.compute_all_insights` and `verdict_from_insights`, reached through `advisor.build_insight_context`, which `app.py` also uses so the two cannot drift). An earlier draft scored moves with a rough three-check verdict and offered "lengthen the loan", which improved coverage and IRR while moving the real verdict from Caution to Reconsider. Never score a move with anything but the real insight set.
+- A move is never offered if it worsens the verdict, turns any check red, or breaks a goal that is currently met. One idea per kind of move, at the smallest size that does the job; a deal that already clears the screen gets no "cut the price" ideas.
+- The "your last change" strip shows the verdict from the verdict bar, remembered per input snapshot. Do not show a second, separately computed verdict anywhere on the page.
+- On a blank deal the quick-start form is the only setup form; the "Almost there" box appears only once a deal is partly filled. Quick start assumes 90% recurring revenue, a mid-range price and the suggested structure, and says so.
+- Suggestions cost about one second per input change (roughly forty engine runs, cached per snapshot). Keep the candidate list small.
 
 ## Security and Operating Constraints
 

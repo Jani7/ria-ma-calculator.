@@ -22,6 +22,7 @@ from calculations import (
 import sec_lookup
 import adv_source
 import insights as ins
+import advisor
 from comps_editor import get_active_comps_df, render_comps_editor
 from memo_mode import render_memo_tab, MEMO_CSS
 import theme
@@ -343,6 +344,37 @@ _THEME_CSS = """
         overflow: hidden;
         text-overflow: ellipsis;
     }
+    /* Guided flow: "your last change" strip and suggestion cards. */
+    .wc-strip {
+        background: var(--c-surface);
+        border: 1px solid var(--c-border);
+        border-left: 3px solid var(--c-accent);
+        border-radius: 8px;
+        padding: 12px 16px;
+        margin: 4px 0 14px 0;
+    }
+    .wc-head {
+        color: var(--c-text-faint);
+        font-size: 0.66rem; font-weight: 600;
+        text-transform: uppercase; letter-spacing: 0.08em;
+        margin-bottom: 4px;
+    }
+    .wc-what { color: var(--c-text); font-size: 0.92rem; margin-bottom: 8px; }
+    .wc-chips { display: flex; flex-wrap: wrap; gap: 6px 10px; }
+    .wc-chips--stack { flex-direction: column; gap: 4px; margin: 8px 0 4px 0; }
+    .wc-chip {
+        color: var(--c-text-muted);
+        font-size: 0.84rem;
+        font-variant-numeric: tabular-nums lining-nums;
+        background: var(--c-bg-sunken);
+        border: 1px solid var(--c-border);
+        border-radius: 6px;
+        padding: 3px 9px;
+    }
+    .wc-chips--stack .wc-chip { background: none; border: none; padding: 0; }
+    .wc-same { color: var(--c-text-faint); }
+    .wc-move-title { color: var(--c-text-strong); font-weight: 600; font-size: 0.95rem; }
+    .wc-move-why { color: var(--c-text-muted); font-size: 0.84rem; margin-top: 3px; min-height: 2.6em; }
     /* Header action row (Home / Help / Light-Dark): compact, one line each. */
     .st-key-hdr_actions button, .st-key-welcome_actions button {
         padding: 0.3rem 0.7rem !important;
@@ -838,6 +870,7 @@ def _load_sample_deal(sample_key: str) -> None:
     st.session_state.pending_reconcile = False
     st.session_state.last_loaded_crd = None
     _clear_sec_applied()
+    st.session_state["_advisor_reset_snapshot"] = True
     _queue_apply("sec_search", "")
     persistence.restore_deal_state(
         {**_SAMPLE_COMMON, **SAMPLE_DEALS[sample_key]["state"]}, _queue_apply)
@@ -1593,6 +1626,10 @@ except Exception:
 if st.session_state.get("_theme_reload"):
     st.session_state.pop("_persist_url_toast", None)
 persistence.apply_deal_from_url(_queue_apply)
+if (st.session_state.get("_persist_url_applied")
+        and not st.session_state.get("_advisor_url_reset_done")):
+    st.session_state["_advisor_reset_snapshot"] = True
+    st.session_state["_advisor_url_reset_done"] = True
 
 # ==============================================================================
 # WELCOME PAGE GATE
@@ -2424,29 +2461,10 @@ _comps_band_confirmed = (
     )
 )
 
-_insight_ctx = {
-    "purchase_price": purchase_price,
-    "valuation": valuation,
-    "returns": returns,
-    "pro_forma": pro_forma,  # dscr column already attached above
-    "synergy_schedule": _active_synergy_schedule,  # None => manual-override info state
-    "comps": _comps_band,
-    "inputs": {
-        "aum": aum, "revenue": annual_revenue, "ebitda": ebitda,
-        "pct_recurring": pct_recurring, "attrition_rate": attrition_rate,
-        "growth_rate": rev_growth,
-    },
-    # Extension keys: enable the honest engine re-runs for the synergy-capture
-    # and attrition-headroom insights. Omitting them just drops those two.
-    "pro_forma_kwargs": _pf_kwargs,
-    "irr_kwargs": dict(
-        purchase_price=purchase_price, pct_upfront=pct_upfront_cash,
-        pct_self_funded=pct_self_funded, pct_equity_rollover=pct_equity_rollover,
-        pct_recurring=pct_recurring,
-        loan_schedule=_loan_sched_for_irr, note_schedule=_note_sched_for_irr,
-        pct_seller_note=pct_seller_note,
-    ),
-}
+_insight_ctx = advisor.build_insight_context(
+    persistence.capture_deal_state(), comps_df=_comps_df_active,
+    include_estimated=_include_est,
+)
 deal_insights = ins.compute_all_insights(_insight_ctx)
 
 # ==============================================================================
@@ -2555,7 +2573,10 @@ _missing_essentials = [
     (k, label, is_cur) for k, label, is_cur in _ESSENTIAL_INPUTS
     if _essential_current[k] == 0
 ]
-if _missing_essentials:
+# Fully empty: the quick-start form below is the one way in, so this box would
+# be a second, near-identical form. It only appears once a deal is partly filled.
+_deal_is_blank = aum == 0 and annual_revenue == 0 and ebitda == 0
+if _missing_essentials and not _deal_is_blank:
     _n_miss = len(_missing_essentials)
     _has_any = any(v > 0 for v in _essential_current.values())
     with st.container(border=True):
@@ -2598,6 +2619,64 @@ if _missing_essentials:
 # looks broken to a first-time visitor. Until there is a firm to analyze, show
 # the ways to start and what the analysis will contain, and stop there.
 if aum == 0 and annual_revenue == 0 and ebitda == 0:
+    st.markdown('<div class="section-header">Quick start</div>', unsafe_allow_html=True)
+    st.caption(
+        "Enter four numbers and get a first-pass deal: a price at the middle of the "
+        "valuation range, a typical structure, and 90% recurring revenue. Change any "
+        "of it afterwards. Or search a firm by name in the sidebar to pull AUM and "
+        "client count from SEC records."
+    )
+    with st.form("quick_start_form", border=True):
+        _qs_cols = st.columns(4)
+        with _qs_cols[0]:
+            _qs_aum = st.text_input("AUM (\\$)", key="_quick_aum", placeholder="500,000,000")
+        with _qs_cols[1]:
+            _qs_revenue = st.text_input("Annual revenue (\\$)", key="_quick_revenue", placeholder="4,000,000")
+        with _qs_cols[2]:
+            _qs_ebitda = st.text_input("EBITDA (\\$)", key="_quick_ebitda", placeholder="1,400,000")
+        with _qs_cols[3]:
+            _qs_owner = st.text_input("Owner's compensation (\\$)", key="_quick_owner", placeholder="500,000")
+        if st.form_submit_button("Show me a first answer", type="primary"):
+            _qs_values = {
+                "aum": _qs_aum, "revenue": _qs_revenue, "ebitda": _qs_ebitda,
+                "owner_comp": _qs_owner,
+            }
+            _qs_ok = True
+            _qs_numbers = {}
+            for _qs_key, _qs_raw in _qs_values.items():
+                try:
+                    _qs_numbers[_qs_key] = int(float(str(_qs_raw).replace(",", "").replace("$", "").strip()))
+                except (TypeError, ValueError):
+                    st.error(f"Enter a number for {_qs_key.replace('_', ' ')}.")
+                    _qs_ok = False
+            if _qs_ok:
+                _qs_band = compute_valuation_band(
+                    revenue=_qs_numbers["revenue"], ebitda=_qs_numbers["ebitda"],
+                    owner_comp=_qs_numbers["owner_comp"], aum=_qs_numbers["aum"],
+                    pct_recurring=st.session_state.get("pct_recurring") or 90,
+                    growth_rate=st.session_state.get("rev_growth_pct", 0) / 100,
+                    replacement_cost=auto_replacement_cost(_qs_numbers["aum"]),
+                )
+                for _qs_key, _qs_value in _qs_numbers.items():
+                    _queue_apply(_qs_key, f"{_qs_value:,}")
+                if purchase_price == 0:
+                    _queue_apply("purchase_price", f"{int(round(_qs_band['mid'])):,}")
+                if not st.session_state.get("pct_recurring"):
+                    _queue_apply("pct_recurring", 90)
+                _qs_suggested = suggest_deal_structure(
+                    aum=_qs_numbers["aum"],
+                    pct_recurring=st.session_state.get("pct_recurring") or 90,
+                    growth_rate=st.session_state.get("rev_growth_pct", 0) / 100,
+                )
+                for _qs_key, _qs_value in {
+                    "pct_upfront_cash": _qs_suggested["upfront"],
+                    "pct_seller_note": _qs_suggested["note"],
+                    "pct_earnout": _qs_suggested["earnout"],
+                    "pct_equity_rollover": _qs_suggested["rollover"],
+                }.items():
+                    _queue_apply(_qs_key, int(round(_qs_value * 100)))
+                st.session_state["_advisor_reset_snapshot"] = True
+                st.rerun()
     st.markdown(
         '<div class="section-header">Or start from a sample deal</div>',
         unsafe_allow_html=True,
@@ -2646,6 +2725,172 @@ if _verdict != "INCOMPLETE":
         "debt coverage, comps, synergies, attrition headroom). The flags behind "
         "it are shown in each tab. It is not a recommendation."
     )
+
+# ---- Guided flow --------------------------------------------------------------
+# Keep two settled snapshots, rather than using widget events, so button clicks
+# and dialogs do not make the strip flicker. A sample/share restore explicitly
+# starts a new baseline.
+_advisor_snapshot = persistence.capture_deal_state()
+if st.session_state.pop("_advisor_reset_snapshot", False):
+    st.session_state["_advisor_last_snapshot"] = _advisor_snapshot
+    st.session_state.pop("_advisor_previous_snapshot", None)
+elif "_advisor_last_snapshot" not in st.session_state:
+    st.session_state["_advisor_last_snapshot"] = _advisor_snapshot
+elif _advisor_snapshot != st.session_state["_advisor_last_snapshot"]:
+    st.session_state["_advisor_previous_snapshot"] = st.session_state["_advisor_last_snapshot"]
+    st.session_state["_advisor_last_snapshot"] = _advisor_snapshot
+
+_advisor_previous = st.session_state.get("_advisor_previous_snapshot")
+_advisor_changes = advisor.diff_inputs(_advisor_previous, _advisor_snapshot) if _advisor_previous else []
+_advisor_headline = advisor.headline(_advisor_snapshot, comps_df=_comps_df_active,
+                                     include_estimated=_include_est)
+
+# The verdict shown in the strip is the real one from the verdict bar above,
+# remembered per snapshot, never advisor.py's rough approximation: two verdicts
+# on one screen that can disagree would be worse than none.
+_advisor_snap_key = repr(sorted(_advisor_snapshot.items()))
+if st.session_state.get("_advisor_verdict_key") != _advisor_snap_key:
+    st.session_state["_advisor_verdict_prev"] = (
+        st.session_state.get("_advisor_verdict_now") if _advisor_previous else None)
+    st.session_state["_advisor_verdict_key"] = _advisor_snap_key
+st.session_state["_advisor_verdict_now"] = _verdict
+
+
+def _fmt_headline(kind, value):
+    if value is None:
+        return "n/a"
+    if kind == "irr":
+        return f"{float(value) * 100:.1f}%"
+    if kind == "dscr":
+        return f"{float(value):.2f}x"
+    return fmt_dollar(float(value))
+
+
+def _headline_chip(label, kind, old, new, higher_is_better=True):
+    """One 'was -> now' chip, colored by whether the buyer is better off."""
+    if old is None or new is None:
+        return ""
+    delta = (float(new) - float(old)) * (1 if higher_is_better else -1)
+    if abs(float(new) - float(old)) < 1e-9:
+        return (f'<span class="wc-chip">{label} <b>{_fmt_headline(kind, new)}</b> '
+                f'<span class="wc-same">no change</span></span>')
+    token = "positive" if delta > 0 else "negative"
+    return (f'<span class="wc-chip">{label} {_fmt_headline(kind, old)} → '
+            f'<b style="color:var(--c-{token});">{_fmt_headline(kind, new)}</b></span>')
+
+
+if _advisor_changes:
+    _old_headline = advisor.headline(_advisor_previous, comps_df=_comps_df_active,
+                                     include_estimated=_include_est)
+    _shown_changes = _advisor_changes[:3]
+    _more_changes = len(_advisor_changes) - len(_shown_changes)
+    _change_text = "; ".join(
+        f"{_html.escape(str(c['label']))} {_html.escape(str(c['before']))} → "
+        f"<b>{_html.escape(str(c['after']))}</b>" for c in _shown_changes)
+    if _more_changes:
+        _change_text += f" (+{_more_changes} more)"
+    _chips = "".join([
+        _headline_chip("5-yr IRR", "irr", _old_headline.get("irr_5y"), _advisor_headline.get("irr_5y")),
+        _headline_chip("Debt coverage", "dscr", _old_headline.get("min_dscr"), _advisor_headline.get("min_dscr")),
+        _headline_chip("Cash to seller at close", "usd",
+                       _old_headline.get("cash_to_seller_at_close"),
+                       _advisor_headline.get("cash_to_seller_at_close"), higher_is_better=False),
+    ])
+    _v_prev = st.session_state.get("_advisor_verdict_prev")
+    if _v_prev and _v_prev != _verdict:
+        _rank = {"RECONSIDER": 0, "CAUTION": 1, "GO": 2}
+        _v_token = "positive" if _rank.get(_verdict, 0) > _rank.get(_v_prev, 0) else "negative"
+        _chips += (f'<span class="wc-chip">Verdict {_html.escape(_v_prev.title())} → '
+                   f'<b style="color:var(--c-{_v_token});">{_html.escape(_verdict.title())}</b></span>')
+    st.markdown(
+        '<div class="wc-strip"><div class="wc-head">Your last change</div>'
+        f'<div class="wc-what">{_change_text}</div>'
+        f'<div class="wc-chips">{_chips}</div></div>'.replace("$", "&#36;"),
+        unsafe_allow_html=True,
+    )
+
+if st.session_state.get("_advisor_moves_cache_key") != _advisor_snap_key:
+    st.session_state["_advisor_moves_cache_key"] = _advisor_snap_key
+    st.session_state["_advisor_moves_cache"] = advisor.suggest_moves(
+        _advisor_snapshot, comps_df=_comps_df_active, include_estimated=_include_est)
+    st.session_state.pop("_advisor_max_price_result", None)
+_advisor_moves = st.session_state.get("_advisor_moves_cache", [])
+
+_currency_keys = {"aum", "revenue", "ebitda", "owner_comp", "purchase_price",
+                  "consulting_fee", "noncompete", "integration", "synergies"}
+
+
+def _apply_advisor_changes(changes):
+    for _key, _value in changes.items():
+        if _key in _currency_keys:
+            _queue_apply(_key, f"{int(round(float(_value))):,}")
+        else:
+            _queue_apply(_key, _value)
+    st.rerun()
+
+
+with st.expander("What to try next", expanded=True):
+    if _advisor_moves:
+        st.caption(
+            "Each idea has been run through the model. The numbers show what it "
+            "would do before you apply it."
+        )
+        _move_cols = st.columns(len(_advisor_moves))
+        for _col, _move in zip(_move_cols, _advisor_moves):
+            _before_m, _after_m = _move["before"], _move["after"]
+            _effect = "".join([
+                _headline_chip("Debt coverage", "dscr", _before_m.get("min_dscr"), _after_m.get("min_dscr")),
+                _headline_chip("5-yr IRR", "irr", _before_m.get("irr_5y"), _after_m.get("irr_5y")),
+            ])
+            if _move["verdict_after"] != _move["verdict_before"]:
+                _effect += (f'<span class="wc-chip">Verdict '
+                            f'{_html.escape(_move["verdict_before"].title())} → '
+                            f'<b style="color:var(--c-positive);">'
+                            f'{_html.escape(_move["verdict_after"].title())}</b></span>')
+            with _col, st.container(border=True):
+                st.markdown(
+                    f'<div class="wc-move-title">{_html.escape(_move["title"])}</div>'
+                    f'<div class="wc-move-why">{_html.escape(_move["why"])}</div>'
+                    f'<div class="wc-chips wc-chips--stack">{_effect}</div>'.replace("$", "&#36;"),
+                    unsafe_allow_html=True,
+                )
+                if st.button("Apply", key=f"advisor_apply_{_move['key']}"):
+                    _apply_advisor_changes(_move["changes"])
+    else:
+        if _verdict == "GO":
+            st.caption("This deal clears the screen as it stands. Use the button "
+                       "below to see how much room you have on price.")
+        else:
+            st.caption("No single adjustment improves this deal without making "
+                       "something else worse. Try the price check below.")
+    _mp_btn, _mp_out = st.columns([2, 3], vertical_alignment="center")
+    with _mp_btn:
+        if st.button("Find the highest price that still works", key="advisor_max_price"):
+            st.session_state["_advisor_max_price_result"] = advisor.max_price_meeting(
+                _advisor_snapshot, comps_df=_comps_df_active, include_estimated=_include_est)
+    _max_result = st.session_state.get("_advisor_max_price_result")
+    with _mp_out:
+        if _max_result is None and "_advisor_max_price_result" in st.session_state:
+            _low_h = advisor.headline(dict(_advisor_snapshot, purchase_price=1),
+                                       comps_df=_comps_df_active,
+                                       include_estimated=_include_est)
+            _blocked = []
+            if _low_h.get("min_dscr") is not None and _low_h["min_dscr"] < 1.25:
+                _blocked.append("debt coverage")
+            if _low_h.get("irr_5y") is None or _low_h["irr_5y"] < 0.20:
+                _blocked.append("the five-year IRR")
+            st.caption("No price works with this structure. What blocks it: " +
+                       (" and ".join(_blocked) if _blocked else "the current assumptions") + ".")
+        elif _max_result:
+            st.markdown(
+                f"Highest price that keeps a 20% five-year IRR and 1.25x debt coverage: "
+                f"**\\${_max_result['price']:,.0f}**"
+            )
+            if st.button("Use this price", key="advisor_use_max_price"):
+                _apply_advisor_changes({"purchase_price": _max_result["price"]})
+        else:
+            st.caption("Works out the most you could pay and still clear a 20% "
+                       "five-year IRR and 1.25x debt coverage.")
 
 # Recurring revenue drives both the valuation multiple and the exit multiple.
 # The slider starts at 0 so the app never invents a number, but an untouched 0

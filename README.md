@@ -18,6 +18,8 @@ You can search the SEC bulk Form ADV data in the sidebar. After selecting a firm
 
 The app has a light and a dark theme. It follows your device setting, and the Light / Dark button at the top right of the page switches it.
 
+The guided flow gives a quick first answer, explains what changed, and previews deterministic next moves from the existing engine.
+
 ## Two-minute quick start
 
 1. Open the [live app](https://ria-ma-calc.streamlit.app/).
@@ -48,6 +50,7 @@ Run the tests from the repository root. Most suites are plain scripts that print
 python tests/test_insights.py
 python tests/test_irr_surfaces.py
 python tests/test_engine_consistency.py
+python tests/test_advisor.py
 python tests/test_theme.py
 python tests/test_memo.py
 python tests/test_persistence.py

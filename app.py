@@ -343,6 +343,17 @@ _THEME_CSS = """
         overflow: hidden;
         text-overflow: ellipsis;
     }
+    /* Header action row (Home / Help / Light-Dark): compact, one line each. */
+    .st-key-hdr_actions button, .st-key-welcome_actions button {
+        padding: 0.3rem 0.7rem !important;
+        min-height: 2.25rem !important;
+        white-space: nowrap !important;
+    }
+    .st-key-hdr_actions button p, .st-key-welcome_actions button p {
+        white-space: nowrap !important;
+        font-size: 0.88rem !important;
+    }
+    .st-key-hdr_actions { flex-wrap: nowrap !important; }
     .metric-card h2 {
         color: var(--c-text-strong);
         font-size: 1.55rem;
@@ -902,9 +913,8 @@ def metric_card(label, value, css_class="neutral"):
 
 def render_welcome_page():
     """Render the welcome/landing page with the sidebar hidden."""
-    _wl, _w_theme = st.columns([9, 1])
-    with _w_theme:
-        theme.render_toggle("theme_toggle_welcome")
+    with st.container(horizontal=True, horizontal_alignment="right", key="welcome_actions"):
+        theme.render_toggle("theme_toggle_welcome", stretch=False)
     st.markdown("""
     <style>
         @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
@@ -2450,7 +2460,7 @@ deal_insights = ins.compute_all_insights(_insight_ctx)
 def _show_help_dialog():
     render_instructions_tab()
 
-_hdr_left, _hdr_home, _hdr_help, _hdr_theme = st.columns([6, 1.1, 1, 1.1])
+_hdr_left, _hdr_right = st.columns([5, 4])
 with _hdr_left:
     st.markdown(
         """
@@ -2466,24 +2476,27 @@ with _hdr_left:
         """,
         unsafe_allow_html=True,
     )
-with _hdr_home:
+with _hdr_right:
     st.markdown("<div style='height: 14px;'></div>", unsafe_allow_html=True)
-    if st.button("← Home", key="back_home", use_container_width=True):
-        st.session_state.show_calculator = False
-        st.rerun()
-with _hdr_help:
-    st.markdown("<div style='height: 14px;'></div>", unsafe_allow_html=True)
-    if st.button("Help", key="show_help_btn", use_container_width=True):
-        _show_help_dialog()
-with _hdr_theme:
-    st.markdown("<div style='height: 14px;'></div>", unsafe_allow_html=True)
-    # Reload with the current deal attached so the inputs survive the switch;
-    # "ts" marks it as a theme switch so the "Loaded shared deal" toast stays quiet.
-    theme.render_toggle(
-        "theme_toggle_calc",
-        query_fn=lambda: "?d=" + persistence.encode_deal_to_param(
-            persistence.capture_deal_state()) + "&ts=1",
-    )
+    # One right-aligned row of natural-width buttons. Three equal columns
+    # squeezed the labels into letter-by-letter wraps on a laptop-width window;
+    # this row keeps each label on one line and wraps whole buttons if it must.
+    _hdr_actions = st.container(
+        horizontal=True, horizontal_alignment="right", gap="small", key="hdr_actions")
+    with _hdr_actions:
+        if st.button("← Home", key="back_home"):
+            st.session_state.show_calculator = False
+            st.rerun()
+        if st.button("Help", key="show_help_btn"):
+            _show_help_dialog()
+        # Reload with the current deal attached so the inputs survive the switch;
+        # "ts" marks it as a theme switch so the "Loaded shared deal" toast stays quiet.
+        theme.render_toggle(
+            "theme_toggle_calc",
+            query_fn=lambda: "?d=" + persistence.encode_deal_to_param(
+                persistence.capture_deal_state()) + "&ts=1",
+            stretch=False,
+        )
 
 # Out-of-scope warning for mega-RIAs. When AUM > $10B the revenue proxy is
 # disabled (fee structures vary too much) so we couldn't auto-scale the

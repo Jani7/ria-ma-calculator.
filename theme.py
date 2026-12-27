@@ -170,7 +170,7 @@ def switch_script(target_mode: str, query: str = "") -> str:
     }
 
 
-def render_toggle(key: str, query_fn=None, container=None) -> None:
+def render_toggle(key: str, query_fn=None, container=None, stretch: bool = True) -> None:
     """A button that switches to the other mode.
 
     `query_fn` returns the query string to reload with (for example
@@ -183,7 +183,7 @@ def render_toggle(key: str, query_fn=None, container=None) -> None:
     label = "☀ Light" if target == "light" else "☾ Dark"
     where = container if container is not None else st
     if where.button(
-        label, key=key, use_container_width=True,
+        label, key=key, use_container_width=stretch,
         help=f"Switch to {target} mode. The page reloads and keeps your inputs.",
     ):
         query = query_fn() if query_fn is not None else ""

@@ -83,7 +83,7 @@ try:
 except ValueError:
     ok("unknown mode is rejected", True)
 ok("both pages render the toggle",
-   'theme.render_toggle("theme_toggle_welcome")' in app_src
+   '"theme_toggle_welcome"' in app_src
    and '"theme_toggle_calc"' in app_src)
 
 print("Streamlit config agrees with the tokens")

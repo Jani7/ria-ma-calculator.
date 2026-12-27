@@ -118,3 +118,73 @@ def css_vars() -> str:
 CHART_COLORS = ["#6875f5", "#22a05a", "#e09f1f", "#e5534b", "#a855f7", "#1fa8c9"]
 # Neutral for chart furniture (connectors, marker outlines) on either background.
 CHART_NEUTRAL = "#8b94a8"
+
+
+# -- Visible switch --------------------------------------------------------------
+# Streamlit has no API for an app to change its own theme; the only control is
+# under Settings in the top-right menu, which most visitors never open. This
+# button drives that same setting: it writes the choice where Streamlit keeps
+# it (browser localStorage) and reloads, so Streamlit itself comes back up in
+# the other mode. Streamlit stays the single owner of the mode; nothing here
+# restyles anything.
+#
+# A reload starts a new session, so the caller passes the current deal as a
+# share-link query and the inputs come straight back. What a reload cannot
+# carry is the same as for any share link (the SEC firm stamp, unsaved comps
+# edits).
+#
+# The storage key is a Streamlit internal (`stActiveTheme-<path>-v2`, value
+# "Light" | "Dark" | "System"). If a future Streamlit renames it, the button
+# degrades to a plain reload and the Settings menu still works.
+_SWITCH_JS = """<script>
+(function () {
+  var choice = %(choice)s;
+  try {
+    var base = 'stActiveTheme-' + window.location.pathname;
+    var ls = window.localStorage;
+    ls.setItem(base + '-v2', JSON.stringify(choice));
+    for (var i = 0; i < ls.length; i++) {
+      var k = ls.key(i);
+      if (k && k.indexOf(base + '-v') === 0) { ls.setItem(k, JSON.stringify(choice)); }
+    }
+  } catch (e) {}
+  var u = new URL(window.location.href);
+  u.search = %(query)s;
+  window.location.replace(u.toString());
+})();
+</script>"""
+
+
+def switch_script(target_mode: str, query: str = "") -> str:
+    """HTML+JS that saves `target_mode` as the viewer's theme and reloads."""
+    import json
+    if target_mode not in MODES:
+        raise ValueError(f"unknown mode {target_mode!r}")
+    # "<" is escaped so a query containing "</script>" cannot close the tag.
+    def js_str(value: str) -> str:
+        return json.dumps(value).replace("<", "\\u003c")
+
+    return _SWITCH_JS % {
+        "choice": js_str(target_mode.capitalize()),
+        "query": js_str(query),
+    }
+
+
+def render_toggle(key: str, query_fn=None, container=None) -> None:
+    """A button that switches to the other mode.
+
+    `query_fn` returns the query string to reload with (for example
+    "?d=<deal>&ts=1") and is only called on click. The label names the mode
+    you would switch TO, read from Streamlit at the start of this run.
+    """
+    if st is None:
+        return
+    target = "light" if active_mode() == "dark" else "dark"
+    label = "☀ Light" if target == "light" else "☾ Dark"
+    where = container if container is not None else st
+    if where.button(
+        label, key=key, use_container_width=True,
+        help=f"Switch to {target} mode. The page reloads and keeps your inputs.",
+    ):
+        query = query_fn() if query_fn is not None else ""
+        st.html(switch_script(target, query), unsafe_allow_javascript=True)

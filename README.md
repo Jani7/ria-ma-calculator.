@@ -16,7 +16,7 @@ The calculator has five tabs:
 
 You can search the SEC bulk Form ADV data in the sidebar. After selecting a firm, a reconciliation dialog lets you apply AUM, client count, estimated revenue, and an AUM-growth proxy field by field. Share links encode the current deal inputs so another person can open the same scenario without signing in.
 
-The app has a light and a dark theme. It follows your device setting; to switch, open the menu at the top right and choose Settings.
+The app has a light and a dark theme. It follows your device setting, and the Light / Dark button at the top right of the page switches it.
 
 ## Two-minute quick start
 

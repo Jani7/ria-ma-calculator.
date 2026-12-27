@@ -901,7 +901,10 @@ def metric_card(label, value, css_class="neutral"):
 
 
 def render_welcome_page():
-    """Render the welcome/landing page with the sidebar hidden. Dark-theme only."""
+    """Render the welcome/landing page with the sidebar hidden."""
+    _wl, _w_theme = st.columns([9, 1])
+    with _w_theme:
+        theme.render_toggle("theme_toggle_welcome")
     st.markdown("""
     <style>
         @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
@@ -1567,6 +1570,18 @@ def count_input(label, default, key, help_text=None, _container=None):
 # (b) BEFORE the welcome gate — the function flips show_calculator=True so a
 # link recipient lands on the calculator, not the welcome page — and
 # (c) BEFORE _apply_pending() flushes queued values into the widgets.
+# A theme switch reloads the page with the deal attached (see theme.py). That
+# is the viewer's own deal coming back, not a link someone sent them, so the
+# "Loaded shared deal" toast would be noise: note the marker, then drop the
+# toast on the run after the restore.
+try:
+    if st.query_params.get("ts"):
+        st.session_state["_theme_reload"] = True
+        del st.query_params["ts"]
+except Exception:
+    pass
+if st.session_state.get("_theme_reload"):
+    st.session_state.pop("_persist_url_toast", None)
 persistence.apply_deal_from_url(_queue_apply)
 
 # ==============================================================================
@@ -2233,10 +2248,6 @@ if auth.auth_available():
 st.sidebar.markdown("---")
 persistence.render_save_controls(_queue_apply)
 persistence.render_my_deals(_queue_apply)
-st.sidebar.caption(
-    "Light or dark: the app follows your device setting. To switch, open the "
-    "⋮ menu at the top right and choose Settings."
-)
 
 
 # ==============================================================================
@@ -2439,7 +2450,7 @@ deal_insights = ins.compute_all_insights(_insight_ctx)
 def _show_help_dialog():
     render_instructions_tab()
 
-_hdr_left, _hdr_home, _hdr_help = st.columns([6, 1, 1.3])
+_hdr_left, _hdr_home, _hdr_help, _hdr_theme = st.columns([6, 1.1, 1, 1.1])
 with _hdr_left:
     st.markdown(
         """
@@ -2464,6 +2475,15 @@ with _hdr_help:
     st.markdown("<div style='height: 14px;'></div>", unsafe_allow_html=True)
     if st.button("Help", key="show_help_btn", use_container_width=True):
         _show_help_dialog()
+with _hdr_theme:
+    st.markdown("<div style='height: 14px;'></div>", unsafe_allow_html=True)
+    # Reload with the current deal attached so the inputs survive the switch;
+    # "ts" marks it as a theme switch so the "Loaded shared deal" toast stays quiet.
+    theme.render_toggle(
+        "theme_toggle_calc",
+        query_fn=lambda: "?d=" + persistence.encode_deal_to_param(
+            persistence.capture_deal_state()) + "&ts=1",
+    )
 
 # Out-of-scope warning for mega-RIAs. When AUM > $10B the revenue proxy is
 # disabled (fee structures vary too much) so we couldn't auto-scale the

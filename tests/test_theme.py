@@ -67,6 +67,25 @@ app_src = (ROOT / "app.py").read_text(encoding="utf-8")
 ok("app.py never styles live output from a Python-side mode",
    "theme.color(" not in app_src and "theme.active_mode(" not in app_src)
 
+print("visible switch")
+js = theme.switch_script("light", "?d=abc&ts=1")
+ok("writes the choice under Streamlit's own storage key",
+   "'stActiveTheme-' + window.location.pathname" in js and "'-v2'" in js
+   and 'var choice = "Light";' in js)
+ok("reloads with the caller's query so the deal survives",
+   'u.search = "?d=abc&ts=1";' in js and "window.location.replace" in js)
+ok("dark target stores Dark", 'var choice = "Dark";' in theme.switch_script("dark"))
+ok("a hostile query cannot break out of the script",
+   theme.switch_script("dark", "</script><b>").count("</script>") == 1)
+try:
+    theme.switch_script("sepia")
+    ok("unknown mode is rejected", False)
+except ValueError:
+    ok("unknown mode is rejected", True)
+ok("both pages render the toggle",
+   'theme.render_toggle("theme_toggle_welcome")' in app_src
+   and '"theme_toggle_calc"' in app_src)
+
 print("Streamlit config agrees with the tokens")
 cfg = tomllib.loads((ROOT / ".streamlit" / "config.toml").read_text(encoding="utf-8"))["theme"]
 ok("no top-level base (so the system preference and Settings menu apply)",

@@ -351,6 +351,15 @@ def _meets(h, goals):
             and (goals["max_price"] is None or h["purchase_price"] <= goals["max_price"]))
 
 
+def _fmt_money_short(value) -> str:
+    value = float(value)
+    if abs(value) >= 1e9:
+        return f"${value / 1e9:.2f}B"
+    if abs(value) >= 1e6:
+        return f"${value / 1e6:.1f}M"
+    return f"${value:,.0f}"
+
+
 def suggest_moves(inputs: dict, goals: dict | None = None, max_moves: int = 3,
                   comps_df=None, include_estimated=False) -> list[dict]:
     base = deepcopy(inputs or {})
@@ -392,16 +401,16 @@ def suggest_moves(inputs: dict, goals: dict | None = None, max_moves: int = 3,
     price = s["purchase_price"]
     for pct in (0.05, 0.10, 0.15):
         if price > 0:
-            add(f"price_{int(pct * 100)}", f"Trim the price by {pct * 100:.0f}%",
+            add(f"price_{int(pct * 100)}", f"Trim the price {pct * 100:.0f}%, to {_fmt_money_short(price * (1 - pct))}",
                 "A little price discipline gives coverage and returns more room.",
                 {"purchase_price": price * (1 - pct)})
     for points in (5, 10):
         if s["pct_upfront_cash"] >= points / 100:
-            add(f"upfront_to_note_{points}", f"Move {points} points into the seller note",
+            add(f"upfront_to_note_{points}", f"Shift {points}% of the price from cash to the seller note",
                 "Keep more cash in the business while giving the seller a clear payment stream.",
                 {"pct_upfront_cash": s["pct_upfront_cash"] * 100 - points,
                  "pct_seller_note": s["pct_seller_note"] * 100 + points})
-            add(f"upfront_to_earnout_{points}", f"Move {points} points into the earnout",
+            add(f"upfront_to_earnout_{points}", f"Shift {points}% of the price from cash to the earnout",
                 "Tie more of the price to retention and performance after close.",
                 {"pct_upfront_cash": s["pct_upfront_cash"] * 100 - points,
                  "pct_earnout": s["pct_earnout"] * 100 + points})
@@ -419,12 +428,12 @@ def suggest_moves(inputs: dict, goals: dict | None = None, max_moves: int = 3,
             {"loan_io": min(5, s["loan_io"] + 1)})
     for points in (10, 20):
         if s["pct_self_funded"] < 100:
-            add(f"less_debt_{points}", f"Fund {points} more points with equity",
+            add(f"less_debt_{points}", f"Borrow less: put in {points}% more of your own cash",
                 "Use less acquisition debt to lift coverage and reduce repayment risk.",
                 {"pct_self_funded": min(100, s["pct_self_funded"] * 100 + points)})
     if _meets(before, target):
         if s["pct_seller_note"] >= 10:
-            add("more_cash", "Put 10 points more in cash at close",
+            add("more_cash", "Offer 10% more of the price in cash at close",
                 "Improve the seller’s day-one certainty while keeping the screen clear.",
                 {"pct_upfront_cash": s["pct_upfront_cash"] * 100 + 10,
                  "pct_seller_note": s["pct_seller_note"] * 100 - 10})

@@ -16,6 +16,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from streamlit.testing.v1 import AppTest
 
 APP = str(Path(__file__).resolve().parents[1] / "app.py")
+import persistence as _persist
 FAILURES = []
 
 
@@ -89,7 +90,16 @@ else:
     if _advisor_apply:
         _advisor_apply[0].click()
         at.run()
+        _before_undo = _persist.capture_deal_state(at.session_state.filtered_state)
         check("next-moves apply renders", at)
+        # Undo must put every input back exactly as it was before the Apply.
+        at.button(key="advisor_undo").click()
+        at.run()
+        check("undo renders", at)
+        _pre_apply = at.session_state["_advisor_last_snapshot"]
+        _prev = at.session_state["_advisor_previous_snapshot"]
+        if _prev != _before_undo or _pre_apply == _before_undo:
+            FAILURES.append(("undo did not restore the previous inputs", None))
     else:
         FAILURES.append(("next-moves Apply button missing", None))
 

@@ -374,7 +374,10 @@ _THEME_CSS = """
     .wc-chips--stack .wc-chip { background: none; border: none; padding: 0; }
     .wc-same { color: var(--c-text-faint); }
     .wc-move-title { color: var(--c-text-strong); font-weight: 600; font-size: 0.95rem; }
-    .wc-move-why { color: var(--c-text-muted); font-size: 0.84rem; margin-top: 3px; min-height: 2.6em; }
+    .wc-move-why { color: var(--c-text-muted); font-size: 0.84rem; margin-top: 3px; }
+    .wc-chips--stack .wc-chip { white-space: nowrap; }
+    .wc-strip { margin-bottom: 0; }
+    .st-key-advisor_undo button { white-space: nowrap; }
     /* Header action row (Home / Help / Light-Dark): compact, one line each. */
     .st-key-hdr_actions button, .st-key-welcome_actions button {
         padding: 0.3rem 0.7rem !important;
@@ -875,6 +878,7 @@ def _load_sample_deal(sample_key: str) -> None:
     persistence.restore_deal_state(
         {**_SAMPLE_COMMON, **SAMPLE_DEALS[sample_key]["state"]}, _queue_apply)
     st.session_state.show_calculator = True
+    st.session_state["_scroll_top"] = True
     st.rerun()
 
 
@@ -1227,6 +1231,7 @@ def render_welcome_page():
     with col_btn:
         if st.button("Open the calculator  →", type="primary", use_container_width=True):
             st.session_state.show_calculator = True
+            st.session_state["_scroll_top"] = True
             st.rerun()
     st.markdown(
         '<div class="cta-hint" style="margin-bottom: 10px;">'
@@ -2621,10 +2626,9 @@ if _missing_essentials and not _deal_is_blank:
 if aum == 0 and annual_revenue == 0 and ebitda == 0:
     st.markdown('<div class="section-header">Quick start</div>', unsafe_allow_html=True)
     st.caption(
-        "Enter four numbers and get a first-pass deal: a price at the middle of the "
-        "valuation range, a typical structure, and 90% recurring revenue. Change any "
-        "of it afterwards. Or search a firm by name in the sidebar to pull AUM and "
-        "client count from SEC records."
+        "Four numbers get you a first-pass deal. We assume a price in the middle of "
+        "the valuation range, a typical structure and 90% recurring revenue; change "
+        "any of it afterwards."
     )
     with st.form("quick_start_form", border=True):
         _qs_cols = st.columns(4)
@@ -2635,7 +2639,7 @@ if aum == 0 and annual_revenue == 0 and ebitda == 0:
         with _qs_cols[2]:
             _qs_ebitda = st.text_input("EBITDA (\\$)", key="_quick_ebitda", placeholder="1,400,000")
         with _qs_cols[3]:
-            _qs_owner = st.text_input("Owner's compensation (\\$)", key="_quick_owner", placeholder="500,000")
+            _qs_owner = st.text_input("Owner's comp (\\$)", key="_quick_owner", placeholder="500,000")
         if st.form_submit_button("Show me a first answer", type="primary"):
             _qs_values = {
                 "aum": _qs_aum, "revenue": _qs_revenue, "ebitda": _qs_ebitda,
@@ -2726,6 +2730,15 @@ if _verdict != "INCOMPLETE":
         "it are shown in each tab. It is not a recommendation."
     )
 
+# Arriving from the bottom of the welcome page (where the sample buttons are)
+# otherwise leaves the reader part-way down the analysis, past the verdict.
+if st.session_state.pop("_scroll_top", False):
+    st.html(
+        "<script>(function(){var m=document.querySelector('[data-testid=\"stMain\"]');"
+        "if(m){m.scrollTo(0,0);} window.scrollTo(0,0);})();</script>",
+        unsafe_allow_javascript=True,
+    )
+
 # ---- Guided flow --------------------------------------------------------------
 # Keep two settled snapshots, rather than using widget events, so button clicks
 # and dialogs do not make the strip flicker. A sample/share restore explicitly
@@ -2767,9 +2780,16 @@ def _fmt_headline(kind, value):
 
 
 def _headline_chip(label, kind, old, new, higher_is_better=True):
-    """One 'was -> now' chip, colored by whether the buyer is better off."""
+    """One 'was -> now' chip, colored by whether the buyer is better off.
+
+    higher_is_better=None means neither direction is "good": cash to the seller
+    is a trade between the two sides, so it is shown without a color.
+    """
     if old is None or new is None:
         return ""
+    if higher_is_better is None and abs(float(new) - float(old)) >= 1e-9:
+        return (f'<span class="wc-chip">{label} {_fmt_headline(kind, old)} → '
+                f'<b style="color:var(--c-text-strong);">{_fmt_headline(kind, new)}</b></span>')
     delta = (float(new) - float(old)) * (1 if higher_is_better else -1)
     if abs(float(new) - float(old)) < 1e-9:
         return (f'<span class="wc-chip">{label} <b>{_fmt_headline(kind, new)}</b> '
@@ -2792,9 +2812,9 @@ if _advisor_changes:
     _chips = "".join([
         _headline_chip("5-yr IRR", "irr", _old_headline.get("irr_5y"), _advisor_headline.get("irr_5y")),
         _headline_chip("Debt coverage", "dscr", _old_headline.get("min_dscr"), _advisor_headline.get("min_dscr")),
-        _headline_chip("Cash to seller at close", "usd",
+        _headline_chip("Seller cash at close", "usd",
                        _old_headline.get("cash_to_seller_at_close"),
-                       _advisor_headline.get("cash_to_seller_at_close"), higher_is_better=False),
+                       _advisor_headline.get("cash_to_seller_at_close"), higher_is_better=None),
     ])
     _v_prev = st.session_state.get("_advisor_verdict_prev")
     if _v_prev and _v_prev != _verdict:
@@ -2802,12 +2822,20 @@ if _advisor_changes:
         _v_token = "positive" if _rank.get(_verdict, 0) > _rank.get(_v_prev, 0) else "negative"
         _chips += (f'<span class="wc-chip">Verdict {_html.escape(_v_prev.title())} → '
                    f'<b style="color:var(--c-{_v_token});">{_html.escape(_verdict.title())}</b></span>')
-    st.markdown(
-        '<div class="wc-strip"><div class="wc-head">Your last change</div>'
-        f'<div class="wc-what">{_change_text}</div>'
-        f'<div class="wc-chips">{_chips}</div></div>'.replace("$", "&#36;"),
-        unsafe_allow_html=True,
-    )
+    _strip_col, _undo_col = st.columns([6, 1], vertical_alignment="center")
+    with _strip_col:
+        st.markdown(
+            '<div class="wc-strip"><div class="wc-head">Your last change</div>'
+            f'<div class="wc-what">{_change_text}</div>'
+            f'<div class="wc-chips">{_chips}</div></div>'.replace("$", "&#36;"),
+            unsafe_allow_html=True,
+        )
+    with _undo_col:
+        # Applying a suggestion is only safe to try if it is as easy to take back.
+        if st.button("Undo", key="advisor_undo",
+                     help="Put the inputs back the way they were before this change."):
+            persistence.restore_deal_state(_advisor_previous, _queue_apply)
+            st.rerun()
 
 if st.session_state.get("_advisor_moves_cache_key") != _advisor_snap_key:
     st.session_state["_advisor_moves_cache_key"] = _advisor_snap_key
@@ -2829,25 +2857,27 @@ def _apply_advisor_changes(changes):
     st.rerun()
 
 
-with st.expander("What to try next", expanded=True):
+_n_moves = len(_advisor_moves)
+_moves_label = ("What to try next" if not _n_moves else
+                f"What to try next: {_n_moves} idea{'s' if _n_moves != 1 else ''} tested on this deal")
+# Open while the deal needs work; once it clears, get out of the way of the
+# analysis below.
+with st.expander(_moves_label, expanded=(_verdict != "GO")):
     if _advisor_moves:
-        st.caption(
-            "Each idea has been run through the model. The numbers show what it "
-            "would do before you apply it."
-        )
+        st.caption("The numbers show what each idea would do. Nothing changes until you apply one.")
         _move_cols = st.columns(len(_advisor_moves))
         for _col, _move in zip(_move_cols, _advisor_moves):
             _before_m, _after_m = _move["before"], _move["after"]
             _effect = "".join([
-                _headline_chip("Debt coverage", "dscr", _before_m.get("min_dscr"), _after_m.get("min_dscr")),
-                _headline_chip("5-yr IRR", "irr", _before_m.get("irr_5y"), _after_m.get("irr_5y")),
+                _headline_chip("Coverage", "dscr", _before_m.get("min_dscr"), _after_m.get("min_dscr")),
+                _headline_chip("IRR", "irr", _before_m.get("irr_5y"), _after_m.get("irr_5y")),
             ])
             if _move["verdict_after"] != _move["verdict_before"]:
                 _effect += (f'<span class="wc-chip">Verdict '
                             f'{_html.escape(_move["verdict_before"].title())} → '
                             f'<b style="color:var(--c-positive);">'
                             f'{_html.escape(_move["verdict_after"].title())}</b></span>')
-            with _col, st.container(border=True):
+            with _col, st.container(border=True, height="stretch"):
                 st.markdown(
                     f'<div class="wc-move-title">{_html.escape(_move["title"])}</div>'
                     f'<div class="wc-move-why">{_html.escape(_move["why"])}</div>'
@@ -2883,14 +2913,14 @@ with st.expander("What to try next", expanded=True):
                        (" and ".join(_blocked) if _blocked else "the current assumptions") + ".")
         elif _max_result:
             st.markdown(
-                f"Highest price that keeps a 20% five-year IRR and 1.25x debt coverage: "
-                f"**\\${_max_result['price']:,.0f}**"
+                f"You could pay up to **\\${_max_result['price']:,.0f}** and still clear "
+                "a 20% five-year IRR and 1.25x debt coverage."
             )
             if st.button("Use this price", key="advisor_use_max_price"):
                 _apply_advisor_changes({"purchase_price": _max_result["price"]})
         else:
-            st.caption("Works out the most you could pay and still clear a 20% "
-                       "five-year IRR and 1.25x debt coverage.")
+            st.caption("The most you could pay and still clear a 20% five-year "
+                       "IRR and 1.25x debt coverage.")
 
 # Recurring revenue drives both the valuation multiple and the exit multiple.
 # The slider starts at 0 so the app never invents a number, but an untouched 0

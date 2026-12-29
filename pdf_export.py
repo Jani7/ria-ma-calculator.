@@ -61,9 +61,11 @@ class AnalysisPDF(FPDF):
 
 
 def fmt_d(val):
-    if abs(val) >= 1e6:
-        return f"${val/1e6:,.1f}M"
-    return f"${val:,.0f}"
+    sign = "-" if val < 0 else ""
+    mag = abs(val)
+    if mag >= 1e6:
+        return f"{sign}${mag/1e6:,.1f}M"
+    return f"{sign}${mag:,.0f}"
 
 
 def generate_pdf(purchase_price, multiples, eboc, pro_forma, returns,

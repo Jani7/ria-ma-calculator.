@@ -270,7 +270,7 @@ def fmt_money_table(v):
     if not _is_num(v):
         return "n/a"
     a = abs(v)
-    sign = "−" if v < 0 else ""
+    sign = "-" if v < 0 else ""
     if a >= 10e6:
         return f"{sign}${a/1e6:,.1f}M"
     return f"{sign}${a/1e6:,.2f}M"

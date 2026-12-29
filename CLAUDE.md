@@ -126,6 +126,10 @@ Rules for the guided flow:
 - On a blank deal the quick-start form is the only setup form; the "Almost there" box appears only once a deal is partly filled. Quick start assumes 90% recurring revenue, a mid-range price and the suggested structure, and says so.
 - Suggestions cost about one second per input change (roughly forty engine runs, cached per snapshot). Keep the candidate list small.
 
+## Number formatting
+
+Any number of 1,000 or more that a user sees or types carries thousands separators. `number_format.py` holds the shared parser and formatter. Typed money and count fields are text inputs with an `on_change` formatter, so "1000000" becomes "1,000,000" when the user leaves the field (Streamlit cannot reformat per keystroke); junk input keeps the last valid value and shows a short message. Forms (`st.form`) do not allow `on_change`, which is why the quick-start and "Almost there" boxes are plain widgets in a bordered container. Years and identifiers such as CRD numbers never get separators. Dollar signs in `st.markdown` / `st.caption` text are escaped so they do not render as math.
+
 ## Security and Operating Constraints
 
 - Do not commit the ADV Parquet, tokens, or other secrets.

@@ -28,6 +28,7 @@ from memo_mode import render_memo_tab, MEMO_CSS
 import theme
 import auth
 import persistence
+from number_format import parse_number, format_number, format_dollar_full
 import html as _html
 import tempfile
 import threading
@@ -619,10 +620,7 @@ _GROWTH_SLIDER_MAX = 30.0
 
 def _parse_count(raw, default):
     """Read a currency/count widget's session value, a comma-formatted string."""
-    try:
-        return int(float(str(raw).replace(",", "").replace("$", "").strip()))
-    except (ValueError, TypeError):
-        return default
+    return parse_number(raw, default)
 
 
 # Provenance is recorded, not inferred. Each apply stores the CRD it came from
@@ -932,7 +930,7 @@ def fmt_dollar(val):
 
 def fmt_dollar_full(val):
     """Whole dollars with separators for tables: "-$420,674", never "$-420,674"."""
-    return f"{'-' if val < 0 else ''}${abs(val):,.0f}"
+    return format_dollar_full(val)
 
 
 def fmt_pct(val):
@@ -1567,8 +1565,23 @@ def render_instructions_tab():
     """, unsafe_allow_html=True)
 
 
-def currency_input(label, default, key, help_text=None, _container=None):
-    """Text input that displays and accepts comma-formatted dollar amounts.
+def _format_numeric_input(key, kind="currency"):
+    """Normalize a numeric text widget when it loses focus or submits."""
+    raw = st.session_state.get(key, "")
+    previous_key = f"_{key}_previous_valid"
+    previous = st.session_state.get(previous_key, "")
+    formatted = format_number(raw, kind, default=None)
+    if formatted is None:
+        st.session_state[key] = previous
+        st.session_state[f"_{key}_format_error"] = f"\"{raw}\" isn't a number. Enter digits, like 1,000,000."
+    else:
+        st.session_state[key] = formatted
+        st.session_state[previous_key] = formatted
+        st.session_state.pop(f"_{key}_format_error", None)
+
+
+def _numeric_input(label, default, key, kind, help_text=None, _container=None):
+    """Text input that displays and accepts comma-formatted whole numbers.
     Reformats the field in place after the user submits (Enter/blur) so
     "1000" becomes "1,000" without leaving a stale caption hint behind.
 
@@ -1578,39 +1591,24 @@ def currency_input(label, default, key, help_text=None, _container=None):
     target = _container if _container is not None else st.sidebar
     if key not in st.session_state:
         st.session_state[key] = f"{default:,.0f}"
-    raw = target.text_input(label, key=key, help=help_text)
-    try:
-        cleaned = raw.replace(",", "").replace("$", "").replace(" ", "").strip()
-        val = int(float(cleaned))
-        formatted = f"{val:,.0f}"
-        if raw != formatted:
-            _queue_apply(key, formatted)
-            st.rerun()
-        return val
-    except (ValueError, TypeError):
-        target.error(f"Invalid number: {raw}")
-        return default
+    st.session_state.setdefault(f"_{key}_previous_valid", st.session_state[key])
+    target.text_input(label, key=key, help=help_text,
+                      on_change=_format_numeric_input, args=(key, kind))
+    error = st.session_state.pop(f"_{key}_format_error", None)
+    if error:
+        target.error(error)
+    return parse_number(st.session_state.get(key), default)
+
+
+def currency_input(label, default, key, help_text=None, _container=None):
+    return _numeric_input(label, default, key, "currency", help_text, _container)
 
 
 def count_input(label, default, key, help_text=None, _container=None):
     """Like currency_input but for plain integer counts (no $ prefix).
     Reformats the field in place after submit so client counts render
     "1,000" not "1000". See currency_input for the _container arg."""
-    target = _container if _container is not None else st.sidebar
-    if key not in st.session_state:
-        st.session_state[key] = f"{default:,}"
-    raw = target.text_input(label, key=key, help=help_text)
-    try:
-        cleaned = raw.replace(",", "").replace(" ", "").strip()
-        val = int(float(cleaned))
-        formatted = f"{val:,}"
-        if raw != formatted:
-            _queue_apply(key, formatted)
-            st.rerun()
-        return val
-    except (ValueError, TypeError):
-        target.error(f"Invalid number: {raw}")
-        return default
+    return _numeric_input(label, default, key, "count", help_text, _container)
 
 
 # Shared-deal links: decode ?d=... once per session and queue a full input
@@ -2597,21 +2595,30 @@ if _missing_essentials and not _deal_is_blank:
                 "**Set up your deal.** Search a firm by name in the sidebar to "
                 "auto-fill from SEC records, or enter the essentials here."
             )
-        with st.form("setup_prompts_form", border=False):
+        with st.container():
             _cols = st.columns(min(3, _n_miss))
             for _i, (_k, _label, _is_cur) in enumerate(_missing_essentials):
                 with _cols[_i % len(_cols)]:
-                    st.text_input(_label, key=f"_prompt_{_k}",
-                                  placeholder=_ESSENTIAL_PLACEHOLDERS[_k])
-            if st.form_submit_button("Apply", type="primary"):
+                    _prompt_key = f"_prompt_{_k}"
+                    st.session_state.setdefault(_prompt_key, "")
+                    st.session_state.setdefault(f"_{_prompt_key}_previous_valid", "")
+                    st.text_input(
+                        _label, key=_prompt_key,
+                        placeholder=_ESSENTIAL_PLACEHOLDERS[_k],
+                        on_change=_format_numeric_input,
+                        args=(_prompt_key, "currency" if _is_cur else "count"),
+                    )
+                    _prompt_error = st.session_state.pop(f"_{_prompt_key}_format_error", None)
+                    if _prompt_error:
+                        st.error(_prompt_error)
+            if st.button("Apply", type="primary", key="setup_prompts_apply"):
                 _applied_any = False
                 for _k, _label, _is_cur in _missing_essentials:
                     _raw = str(st.session_state.get(f"_prompt_{_k}", "")).strip()
                     if not _raw:
                         continue
-                    try:
-                        _val = int(float(_raw.replace(",", "").replace("$", "")))
-                    except (ValueError, TypeError):
+                    _val = parse_number(_raw, None)
+                    if _val is None:
                         st.error(f"Couldn't read {_label}: {_raw}")
                         continue
                     _queue_apply(_k, f"{_val:,}")
@@ -2630,17 +2637,32 @@ if aum == 0 and annual_revenue == 0 and ebitda == 0:
         "the valuation range, a typical structure and 90% recurring revenue; change "
         "any of it afterwards."
     )
-    with st.form("quick_start_form", border=True):
+    with st.container(border=True):
         _qs_cols = st.columns(4)
         with _qs_cols[0]:
-            _qs_aum = st.text_input("AUM (\\$)", key="_quick_aum", placeholder="500,000,000")
+            _qs_aum = st.text_input("AUM (\\$)", key="_quick_aum", placeholder="500,000,000",
+                                    on_change=_format_numeric_input, args=("_quick_aum", "currency"))
+            if (_e := st.session_state.pop("__quick_aum_format_error", None)):
+                st.error(_e)
         with _qs_cols[1]:
-            _qs_revenue = st.text_input("Annual revenue (\\$)", key="_quick_revenue", placeholder="4,000,000")
+            _qs_revenue = st.text_input("Annual revenue (\\$)", key="_quick_revenue", placeholder="4,000,000",
+                                        on_change=_format_numeric_input,
+                                        args=("_quick_revenue", "currency"))
+            if (_e := st.session_state.pop("__quick_revenue_format_error", None)):
+                st.error(_e)
         with _qs_cols[2]:
-            _qs_ebitda = st.text_input("EBITDA (\\$)", key="_quick_ebitda", placeholder="1,400,000")
+            _qs_ebitda = st.text_input("EBITDA (\\$)", key="_quick_ebitda", placeholder="1,400,000",
+                                       on_change=_format_numeric_input,
+                                       args=("_quick_ebitda", "currency"))
+            if (_e := st.session_state.pop("__quick_ebitda_format_error", None)):
+                st.error(_e)
         with _qs_cols[3]:
-            _qs_owner = st.text_input("Owner's comp (\\$)", key="_quick_owner", placeholder="500,000")
-        if st.form_submit_button("Show me a first answer", type="primary"):
+            _qs_owner = st.text_input("Owner's comp (\\$)", key="_quick_owner", placeholder="500,000",
+                                      on_change=_format_numeric_input,
+                                      args=("_quick_owner", "currency"))
+            if (_e := st.session_state.pop("__quick_owner_format_error", None)):
+                st.error(_e)
+        if st.button("Show me a first answer", type="primary", key="quick_start_submit"):
             _qs_values = {
                 "aum": _qs_aum, "revenue": _qs_revenue, "ebitda": _qs_ebitda,
                 "owner_comp": _qs_owner,
@@ -2648,9 +2670,8 @@ if aum == 0 and annual_revenue == 0 and ebitda == 0:
             _qs_ok = True
             _qs_numbers = {}
             for _qs_key, _qs_raw in _qs_values.items():
-                try:
-                    _qs_numbers[_qs_key] = int(float(str(_qs_raw).replace(",", "").replace("$", "").strip()))
-                except (TypeError, ValueError):
+                _qs_numbers[_qs_key] = parse_number(_qs_raw, None)
+                if _qs_numbers[_qs_key] is None:
                     st.error(f"Enter a number for {_qs_key.replace('_', ' ')}.")
                     _qs_ok = False
             if _qs_ok:
@@ -3228,7 +3249,8 @@ with tab_summary:
         text=[fmt_dollar(v) for v in values] + [fmt_dollar(purchase_price)],
         textposition="outside",
     ))
-    fig_waterfall.update_layout(**plotly_layout(), title="Deal Structure Waterfall", height=400)
+    fig_waterfall.update_layout(**plotly_layout(), title="Deal Structure Waterfall", height=400,
+                                yaxis=dict(tickformat="$,.0f"))
     st.plotly_chart(fig_waterfall, use_container_width=True)
 
     st.markdown('<div class="section-header">Key Return Metrics</div>', unsafe_allow_html=True)
@@ -3363,7 +3385,9 @@ with tab_financials:
         yaxis_title="Dollars ($)",
         xaxis_title="Year",
         height=450,
+        yaxis=dict(tickformat="$,.0f"),
     )
+    fig_pf.update_traces(hovertemplate="%{fullData.name}<br>Year %{x}<br>$%{y:,.0f}<extra></extra>")
     st.plotly_chart(fig_pf, use_container_width=True)
 
 
@@ -3525,6 +3549,7 @@ with tab_returns:
         title="Earnout Payouts by Year & Scenario",
         xaxis_title="Year", yaxis_title="Earnout Payment ($)",
         barmode="group", height=400,
+        yaxis=dict(tickformat="$,.0f"),
     )
     st.plotly_chart(fig_earnout, use_container_width=True)
 
@@ -3546,7 +3571,10 @@ with tab_returns:
         title="Cumulative Seller Proceeds (All Sources)",
         xaxis_title="Year", yaxis_title="Cumulative Proceeds ($)",
         height=400,
+        yaxis=dict(tickformat="$,.0f"),
     )
+    fig_earnout.update_traces(hovertemplate="%{fullData.name}<br>Year %{x}<br>$%{y:,.0f}<extra></extra>")
+    fig_seller.update_traces(hovertemplate="%{fullData.name}<br>Year %{x}<br>$%{y:,.0f}<extra></extra>")
     st.plotly_chart(fig_seller, use_container_width=True)
 
     # Seller note amortization
@@ -3616,7 +3644,9 @@ with tab_financials:
             title="Loan Amortization: Principal vs Interest",
             xaxis_title="Year", yaxis_title="Dollars ($)",
             barmode="stack", height=400,
+            yaxis=dict(tickformat="$,.0f"),
         )
+        fig_debt.update_traces(hovertemplate="%{fullData.name}<br>Year %{x}<br>$%{y:,.0f}<extra></extra>")
         st.plotly_chart(fig_debt, use_container_width=True)
     else:
         st.info("No debt financing in deal structure (100% self-funded).")
@@ -3681,17 +3711,24 @@ with tab_integration:
         st.markdown("**Target firm**")
         _auto_expense = max(0.0, float(annual_revenue) - float(ebitda))
         _default_exp = int(st.session_state.get("int_expense_base", _auto_expense))
-        _int_expense_base_w = st.number_input(
+        if not isinstance(st.session_state.get("_w_int_expense_base"), str):
+            st.session_state["_w_int_expense_base"] = f"{int(st.session_state.get('_w_int_expense_base', _default_exp)):,}"
+        st.session_state.setdefault("_w_int_expense_base", f"{_default_exp:,}")
+        st.session_state.setdefault("__w_int_expense_base_previous_valid",
+                                    st.session_state["_w_int_expense_base"])
+        st.text_input(
             "Target's annual expenses ($)",
-            value=_default_exp,
-            min_value=0,
-            step=50_000,
             key="_w_int_expense_base",
             help="The target firm's total operating expenses before owner "
                  "comp adjustments. We pre-fill this from Revenue − EBITDA "
                  "as a starting point; override with the actual figure from "
                  "the target's financials if you have it.",
+            on_change=_format_numeric_input,
+            args=("_w_int_expense_base", "currency"),
         )
+        if (_e := st.session_state.pop("__w_int_expense_base_format_error", None)):
+            st.error(_e)
+        _int_expense_base_w = parse_number(st.session_state.get("_w_int_expense_base"), _default_exp)
         st.session_state["int_expense_base"] = _int_expense_base_w
         st.caption(
             f"Starting value: \\${_auto_expense:,.0f} "
@@ -3858,6 +3895,7 @@ with tab_integration:
         xaxis_title="Year",
         yaxis_title="$ Impact on EBITDA",
         height=420,
+        yaxis=dict(tickformat="$,.0f"),
     )
     st.plotly_chart(fig_int, use_container_width=True)
 

@@ -55,6 +55,7 @@ python tests/test_theme.py
 python tests/test_memo.py
 python tests/test_persistence.py
 python tests/test_share_provenance.py
+python tests/test_number_format.py
 python tests/test_adv_source.py
 python tests/test_app_render.py          # headless render of the whole app, about 90 seconds
 python -m pytest tests/test_adv_validation.py -q

@@ -57,6 +57,8 @@ _quick_button = [b for b in quick.button if b.label == "Show me a first answer"]
 if not _quick_button:
     FAILURES.append(("quick-start button missing", None))
 else:
+    if not any(w.key == "_quick_aum" for w in quick.text_input):
+        FAILURES.append(("quick-start AUM text input missing", None))
     _quick_button[0].click()
     quick.run()
     check("quick start reaches analysis", quick)

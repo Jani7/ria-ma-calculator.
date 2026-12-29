@@ -2552,6 +2552,16 @@ st.caption(
 # missing essentials as inline fields in the main panel; SEC auto-fill covers
 # AUM / revenue / clients, so post-lookup this card typically shrinks to the
 # three values a filing can't tell us (EBITDA, owner comp, your price).
+# Arriving from the bottom of the welcome page (where the sample buttons are)
+# otherwise leaves the reader part-way down the page. This sits above the
+# empty state and its st.stop() so it also runs when the deal is still blank.
+if st.session_state.pop("_scroll_top", False):
+    st.html(
+        "<script>(function(){var m=document.querySelector('[data-testid=\"stMain\"]');"
+        "if(m){m.scrollTo(0,0);} window.scrollTo(0,0);})();</script>",
+        unsafe_allow_javascript=True,
+    )
+
 _ESSENTIAL_INPUTS = [
     # (canonical key, label, is_currency)
     ("aum", "AUM ($)", True),
@@ -2749,15 +2759,6 @@ if _verdict != "INCOMPLETE":
         "A screening read from six model checks (price vs. valuation, returns, "
         "debt coverage, comps, synergies, attrition headroom). The flags behind "
         "it are shown in each tab. It is not a recommendation."
-    )
-
-# Arriving from the bottom of the welcome page (where the sample buttons are)
-# otherwise leaves the reader part-way down the analysis, past the verdict.
-if st.session_state.pop("_scroll_top", False):
-    st.html(
-        "<script>(function(){var m=document.querySelector('[data-testid=\"stMain\"]');"
-        "if(m){m.scrollTo(0,0);} window.scrollTo(0,0);})();</script>",
-        unsafe_allow_javascript=True,
     )
 
 # ---- Guided flow --------------------------------------------------------------
